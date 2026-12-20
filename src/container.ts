@@ -1,5 +1,6 @@
 import * as actualApiClient from '@actual-app/api';
 import fs from 'fs';
+import path from 'path';
 import ActualApiService from './actual-api-service';
 import TransactionService from './transaction-service';
 import LlmModelFactory from './llm-model-factory';
@@ -34,6 +35,7 @@ import {
   openrouterModel,
   openrouterReferrer,
   openrouterTitle,
+  operationalDbPath,
   password,
   promptTemplate,
   requestsPerMinuteOverride,
@@ -69,6 +71,20 @@ import BatchTransactionProcessor from './transaction/batch-transaction-processor
 import TransactionProcessor from './transaction/transaction-processor';
 import TransactionFilterer from './transaction/transaction-filterer';
 import RateLimiter from './utils/rate-limiter';
+import OperationalDatabase from './operations/operational-database';
+
+export function createOperationalDatabase(): OperationalDatabase | undefined {
+  if (!operationalDbPath) {
+    return undefined;
+  }
+
+  fs.mkdirSync(path.dirname(operationalDbPath), { recursive: true });
+  const database = new OperationalDatabase(operationalDbPath);
+  database.migrate();
+  return database;
+}
+
+export const operationalDatabase = createOperationalDatabase();
 
 // Create tool service if API key is available and tools are enabled
 export function createToolService(): ToolService | undefined {

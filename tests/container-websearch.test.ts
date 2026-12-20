@@ -1,3 +1,7 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
 describe('container tool service wiring', () => {
   const ORIGINAL_ENV = process.env;
 
@@ -27,5 +31,21 @@ describe('container tool service wiring', () => {
     const mod = await import('../src/container');
 
     expect(mod.createToolService()).toBeUndefined();
+  });
+
+  test('opens the operational database only when explicitly configured', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'actual-ai-fork-container-'));
+    const databasePath = path.join(directory, 'operations.sqlite');
+    process.env.OPERATIONAL_DB_PATH = databasePath;
+
+    try {
+      const mod = await import('../src/container');
+
+      expect(mod.operationalDatabase).toBeDefined();
+      expect(fs.existsSync(databasePath)).toBe(true);
+      mod.operationalDatabase?.close();
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
