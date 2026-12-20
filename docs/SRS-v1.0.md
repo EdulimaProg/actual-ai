@@ -63,7 +63,7 @@ Administrador -> Interface web -> Motor de propostas/políticas -> Adaptador da 
 | RF-006 | Reprocessar transações classificadas como não identificadas. | MVP | A execução reanalisa somente transações elegíveis conforme política, sem sobrescrever edição manual. |
 | RF-007 | Sugerir revisão de categorizações possivelmente incorretas. | P2 | A saída é uma proposta assistida com evidências; não altera transações automaticamente. |
 
-**RN-001 — Categorias de revisão.** Devem existir duas categorias financeiras distintas: `Não identificado` de despesa, no grupo configurado `Revisão pendente`, e `Não identificado` de receita, no grupo de receitas nativo. A identificação deve usar IDs armazenados em `managed_resources`, não apenas nomes.
+**RN-001 — Categorias de revisão.** Deve existir a categoria de despesa `Não identificado` no grupo `Gastos não Identificados` e a categoria de receita `Receitas não Identificadas` no grupo de receitas nativo. A identificação deve usar IDs armazenados em `managed_resources`, não apenas nomes.
 
 **RN-002 — Falha válida.** Falta de confiança, resposta sem categoria ou impossibilidade semântica são falhas de classificação. Timeout, erro de autenticação, limite de API, falha de sincronização ou erro de banco são falhas técnicas e não podem mover uma transação para “Não identificado”.
 
@@ -293,7 +293,7 @@ Quando todas as automações estiverem habilitadas, a ordem é: sincronizar com 
 | ID | Decisão pendente | Impacto |
 | --- | --- | --- |
 | PD-01 | Mecanismo de autenticação, recuperação de acesso e armazenamento de sessão. | Bloqueia a interface administrativa. |
-| PD-02 | Grupo/nome final de `Revisão pendente` e política de categoria já existente. | Bloqueia RF-004 em produção. |
+| PD-02 | **RESOLVIDA:** grupo de despesa `Gastos não Identificados`, categoria `Não identificado` e categoria de receita `Receitas não Identificadas`. | Libera RF-004; a política para categoria já existente segue coberta por idempotência. |
 | PD-03 | Critério de confiança e intervalo de reprocessamento de “Não identificado”. | Bloqueia automatização fina de RF-005/RF-006. |
 | PD-04 | Mecanismo oficial para vincular transações existentes como transferência/cartão. | Bloqueia escrita de RF-018; sugestões não são bloqueadas. |
 | PD-05 | Reversibilidade de mesclagem e de operações de regra. | Limita execução de RF-012 e RF-023. |

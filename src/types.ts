@@ -51,7 +51,7 @@ export interface ActualApiServiceI {
 
   runBankSync(): Promise<void>
 
-  createCategory(name: string, groupId: string): Promise<string>
+  createCategory(name: string, groupId: string, isIncome?: boolean): Promise<string>
 
   createCategoryGroup(name: string): Promise<string>
 

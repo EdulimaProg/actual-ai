@@ -188,15 +188,16 @@ class ActualApiService implements ActualApiServiceI {
     });
   }
 
-  public async createCategory(name: string, groupId: string): Promise<string> {
+  public async createCategory(name: string, groupId: string, isIncome = false): Promise<string> {
     if (this.isDryRun) {
-      console.log(`DRY RUN: Would create category name: ${name} groupId: ${groupId}`);
+      console.log(`DRY RUN: Would create category name: ${name} groupId: ${groupId} isIncome: ${isIncome}`);
       return 'dry run';
     }
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const result = await this.actualApiClient.createCategory({
       name,
       group_id: groupId,
+      is_income: isIncome,
     });
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return

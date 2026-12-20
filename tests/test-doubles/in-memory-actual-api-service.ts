@@ -119,13 +119,13 @@ export default class InMemoryActualApiService implements ActualApiServiceI {
     return this.wasBankSyncRan;
   }
 
-  async createCategory(name: string, groupId: string): Promise<string> {
+  async createCategory(name: string, groupId: string, isIncome = false): Promise<string> {
     const categoryId = `cat-${Date.now()}`;
     const newCategory: APICategoryEntity = {
       id: categoryId,
       name,
       group_id: groupId,
-      is_income: false,
+      is_income: isIncome,
     };
 
     this.categories.push(newCategory);
