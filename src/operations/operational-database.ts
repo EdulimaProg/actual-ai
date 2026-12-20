@@ -17,6 +17,34 @@ export interface OperationalOperation extends StartOperationInput {
   updatedAt: string;
 }
 
+export type ProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'STALE' | 'EXECUTING' | 'APPLIED' | 'FAILED' | 'CANCELLED';
+
+export interface CreateProposalInput {
+  automationType: string;
+  resourceType: string;
+  resourceId: string;
+  snapshot: Record<string, unknown>;
+  proposedChange: Record<string, unknown>;
+  reason: string;
+}
+
+export interface Proposal extends CreateProposalInput {
+  id: string;
+  status: ProposalStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProposalEvent {
+  id: string;
+  proposalId: string;
+  fromStatus: ProposalStatus | null;
+  toStatus: ProposalStatus;
+  actor: string;
+  reason: string;
+  occurredAt: string;
+}
+
 type OperationRow = {
   id: string;
   idempotency_key: string;
@@ -28,7 +56,42 @@ type OperationRow = {
   updated_at: string;
 };
 
+type ProposalRow = {
+  id: string;
+  automation_type: string;
+  resource_type: string;
+  resource_id: string;
+  snapshot_json: string;
+  proposed_change_json: string;
+  reason: string;
+  status: ProposalStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+type ProposalEventRow = {
+  id: string;
+  proposal_id: string;
+  from_status: ProposalStatus | null;
+  to_status: ProposalStatus;
+  actor: string;
+  reason: string;
+  occurred_at: string;
+};
+
 const INITIAL_MIGRATION = '001_initial_operational_schema';
+const PROPOSAL_MIGRATION = '002_proposals_and_audit';
+
+const allowedProposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
+  PENDING: ['APPROVED', 'REJECTED', 'CANCELLED', 'STALE'],
+  APPROVED: ['EXECUTING', 'STALE', 'CANCELLED'],
+  REJECTED: [],
+  STALE: [],
+  EXECUTING: ['APPLIED', 'FAILED'],
+  APPLIED: [],
+  FAILED: ['APPROVED', 'CANCELLED', 'STALE'],
+  CANCELLED: [],
+};
 
 class OperationalDatabase {
   private readonly database: DatabaseSync;
@@ -41,25 +104,8 @@ class OperationalDatabase {
 
   public migrate(): void {
     this.createMigrationTable();
-    const existing = this.database.prepare(
-      'SELECT name FROM schema_migrations WHERE name = ?',
-    );
-
-    if (existing.get(INITIAL_MIGRATION) !== undefined) {
-      return;
-    }
-
-    this.database.exec('BEGIN IMMEDIATE');
-    try {
-      this.createOperationalTables();
-      this.database.prepare(
-        'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)',
-      ).run(INITIAL_MIGRATION, new Date().toISOString());
-      this.database.exec('COMMIT');
-    } catch (error) {
-      this.database.exec('ROLLBACK');
-      throw error;
-    }
+    this.applyMigration(INITIAL_MIGRATION, () => this.createOperationalTables());
+    this.applyMigration(PROPOSAL_MIGRATION, () => this.createProposalTables());
   }
 
   public getAppliedMigrations(): string[] {
@@ -133,6 +179,65 @@ class OperationalDatabase {
     return reconciled;
   }
 
+  public createProposal(input: CreateProposalInput): Proposal {
+    const now = new Date().toISOString();
+    const proposal: Proposal = {
+      id: randomUUID(),
+      ...input,
+      status: 'PENDING',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.database.prepare(`
+      INSERT INTO proposals (
+        id, automation_type, resource_type, resource_id, snapshot_json,
+        proposed_change_json, reason, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      proposal.id,
+      proposal.automationType,
+      proposal.resourceType,
+      proposal.resourceId,
+      JSON.stringify(proposal.snapshot),
+      JSON.stringify(proposal.proposedChange),
+      proposal.reason,
+      proposal.status,
+      proposal.createdAt,
+      proposal.updatedAt,
+    );
+    this.recordProposalEvent(proposal.id, null, 'PENDING', 'SYSTEM', proposal.reason, now);
+    return proposal;
+  }
+
+  public transitionProposal(
+    id: string,
+    toStatus: ProposalStatus,
+    actor: string,
+    reason: string,
+  ): Proposal {
+    const proposal = this.getProposal(id);
+    if (!proposal) {
+      throw new Error(`Proposal ${id} not found`);
+    }
+    if (!allowedProposalTransitions[proposal.status].includes(toStatus)) {
+      throw new Error(`Invalid proposal transition from ${proposal.status} to ${toStatus}`);
+    }
+
+    const now = new Date().toISOString();
+    this.database.prepare(
+      'UPDATE proposals SET status = ?, updated_at = ? WHERE id = ?',
+    ).run(toStatus, now, id);
+    this.recordProposalEvent(id, proposal.status, toStatus, actor, reason, now);
+    return { ...proposal, status: toStatus, updatedAt: now };
+  }
+
+  public getProposalEvents(proposalId: string): ProposalEvent[] {
+    return this.database.prepare(
+      'SELECT * FROM proposal_events WHERE proposal_id = ? ORDER BY occurred_at, id',
+    ).all(proposalId).map((row) => this.toProposalEvent(row as ProposalEventRow));
+  }
+
   public close(): void {
     if (!this.closed) {
       this.database.close();
@@ -147,6 +252,27 @@ class OperationalDatabase {
         applied_at TEXT NOT NULL
       )
     `);
+  }
+
+  private applyMigration(name: string, apply: () => void): void {
+    const existing = this.database.prepare(
+      'SELECT name FROM schema_migrations WHERE name = ?',
+    ).get(name);
+    if (existing !== undefined) {
+      return;
+    }
+
+    this.database.exec('BEGIN IMMEDIATE');
+    try {
+      apply();
+      this.database.prepare(
+        'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)',
+      ).run(name, new Date().toISOString());
+      this.database.exec('COMMIT');
+    } catch (error) {
+      this.database.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   private createOperationalTables(): void {
@@ -189,6 +315,44 @@ class OperationalDatabase {
     `);
   }
 
+  private createProposalTables(): void {
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS proposals (
+        id TEXT PRIMARY KEY NOT NULL,
+        automation_type TEXT NOT NULL,
+        resource_type TEXT NOT NULL,
+        resource_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        proposed_change_json TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'STALE', 'EXECUTING', 'APPLIED', 'FAILED', 'CANCELLED')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS proposal_events (
+        id TEXT PRIMARY KEY NOT NULL,
+        proposal_id TEXT NOT NULL REFERENCES proposals(id),
+        from_status TEXT,
+        to_status TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        occurred_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY NOT NULL,
+        proposal_id TEXT REFERENCES proposals(id),
+        event_type TEXT NOT NULL,
+        details_json TEXT NOT NULL,
+        occurred_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS proposals_status_idx ON proposals (status);
+      CREATE INDEX IF NOT EXISTS proposal_events_proposal_idx ON proposal_events (proposal_id);
+    `);
+  }
+
   private getOperationByIdempotencyKey(idempotencyKey: string): OperationalOperation | undefined {
     const row = this.database.prepare(
       'SELECT * FROM operations WHERE idempotency_key = ?',
@@ -206,6 +370,65 @@ class OperationalDatabase {
       status: row.status,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+    };
+  }
+
+  private getProposal(id: string): Proposal | undefined {
+    const row = this.database.prepare(
+      'SELECT * FROM proposals WHERE id = ?',
+    ).get(id) as ProposalRow | undefined;
+    return row ? this.toProposal(row) : undefined;
+  }
+
+  private recordProposalEvent(
+    proposalId: string,
+    fromStatus: ProposalStatus | null,
+    toStatus: ProposalStatus,
+    actor: string,
+    reason: string,
+    occurredAt: string,
+  ): void {
+    this.database.prepare(`
+      INSERT INTO proposal_events (
+        id, proposal_id, from_status, to_status, actor, reason, occurred_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(randomUUID(), proposalId, fromStatus, toStatus, actor, reason, occurredAt);
+    this.database.prepare(`
+      INSERT INTO audit_logs (id, proposal_id, event_type, details_json, occurred_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      randomUUID(),
+      proposalId,
+      'proposal_transition',
+      JSON.stringify({ fromStatus, toStatus, actor, reason }),
+      occurredAt,
+    );
+  }
+
+  private toProposal(row: ProposalRow): Proposal {
+    return {
+      id: row.id,
+      automationType: row.automation_type,
+      resourceType: row.resource_type,
+      resourceId: row.resource_id,
+      snapshot: JSON.parse(row.snapshot_json) as Record<string, unknown>,
+      proposedChange: JSON.parse(row.proposed_change_json) as Record<string, unknown>,
+      reason: row.reason,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  private toProposalEvent(row: ProposalEventRow): ProposalEvent {
+    return {
+      id: row.id,
+      proposalId: row.proposal_id,
+      fromStatus: row.from_status,
+      toStatus: row.to_status,
+      actor: row.actor,
+      reason: row.reason,
+      occurredAt: row.occurred_at,
     };
   }
 }

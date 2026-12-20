@@ -26,7 +26,10 @@ describe('OperationalDatabase', () => {
   it('creates and records the initial operational migration', () => {
     database.migrate();
 
-    expect(database.getAppliedMigrations()).toEqual(['001_initial_operational_schema']);
+    expect(database.getAppliedMigrations()).toEqual([
+      '001_initial_operational_schema',
+      '002_proposals_and_audit',
+    ]);
   });
 
   it('returns the existing operation for a repeated idempotency key', () => {
