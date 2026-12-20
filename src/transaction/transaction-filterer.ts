@@ -27,6 +27,7 @@ class TransactionFilterer {
   public filterUncategorized(
     transactions: TransactionEntity[],
     accounts: APIAccountEntity[],
+    reviewCategoryIds: string[] = [],
   ): TransactionEntity[] {
     console.log(`All transactions count: ${transactions.length}`);
     console.log(`All accounts: ${accounts.length}`);
@@ -40,7 +41,9 @@ class TransactionFilterer {
     // Apply filters one by one
     filteredTransactions = this.applyFilter(
       filteredTransactions,
-      (transaction) => !transaction.category,
+      (transaction) => !transaction.category
+        || (isFeatureEnabled('rerunMissedTransactions')
+          && reviewCategoryIds.includes(transaction.category)),
       'Already has a category',
     );
 

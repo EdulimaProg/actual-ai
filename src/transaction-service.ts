@@ -9,6 +9,7 @@ import { isFeatureEnabled } from './config';
 import CategorySuggester from './transaction/category-suggester';
 import BatchTransactionProcessor from './transaction/batch-transaction-processor';
 import TransactionFilterer from './transaction/transaction-filterer';
+import { getReviewCategoryIds } from './transaction/review-category-service';
 
 class TransactionService implements TransactionServiceI {
   private readonly actualApiService: ActualApiServiceI;
@@ -56,6 +57,7 @@ class TransactionService implements TransactionServiceI {
     const uncategorizedTransactions = this.transactionFilterer.filterUncategorized(
       transactions,
       accounts,
+      getReviewCategoryIds(categoryGroups),
     );
 
     if (uncategorizedTransactions.length === 0) {

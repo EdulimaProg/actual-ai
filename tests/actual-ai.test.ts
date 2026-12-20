@@ -497,6 +497,40 @@ describe('ActualAiService', () => {
     expect(updatedTransactions[0].notes).toContain(GUESSED_TAG);
   });
 
+  it('reprocesses a transaction in the expense review category only when rerun is enabled', async () => {
+    const reviewCategoryId = 'review-expense-category';
+    inMemoryApiService.setCategoryGroups([
+      ...GivenActualData.createSampleCategoryGroups(),
+      GivenActualData.createCategoryGroup('review-expenses', 'Gastos não Identificados', [
+        GivenActualData.createCategory(reviewCategoryId, 'Não identificado', 'review-expenses'),
+      ]),
+    ]);
+    const transaction = GivenActualData.createTransaction(
+      '1',
+      -123,
+      'Carrefour 1234',
+      'Carrefour XXXX1234567 822-307-2000 #actual-ai-miss',
+      undefined,
+      undefined,
+      undefined,
+      false,
+      reviewCategoryId,
+    );
+    inMemoryApiService.setTransactions([transaction]);
+    mockedLlmService.setGuess(GivenActualData.CATEGORY_GROCERIES);
+    mockIsFeatureEnabled.mockImplementation((feature: string) => {
+      if (feature === 'rerunMissedTransactions') return true;
+      return originalIsFeatureEnabled(feature);
+    });
+
+    sut = new ActualAiService(transactionService, inMemoryApiService);
+    await sut.classify();
+
+    const [updatedTransaction] = await inMemoryApiService.getTransactions();
+    expect(updatedTransaction.category).toBe(GivenActualData.CATEGORY_GROCERIES);
+    expect(updatedTransaction.notes).toContain(GUESSED_TAG);
+  });
+
   it('should create a new category and group when LLM suggests a new one', async () => {
     // Arrange
     const transaction = GivenActualData.createTransaction(
