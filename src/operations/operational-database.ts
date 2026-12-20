@@ -441,6 +441,21 @@ class OperationalDatabase {
     return row ? this.toProposal(row) : undefined;
   }
 
+  public findActiveProposal(
+    automationType: string,
+    resourceType: string,
+    resourceId: string,
+  ): Proposal | undefined {
+    const row = this.database.prepare(`
+      SELECT * FROM proposals
+      WHERE automation_type = ? AND resource_type = ? AND resource_id = ?
+        AND status IN ('PENDING', 'APPROVED', 'EXECUTING')
+      ORDER BY created_at DESC
+      LIMIT 1
+    `).get(automationType, resourceType, resourceId) as ProposalRow | undefined;
+    return row ? this.toProposal(row) : undefined;
+  }
+
   private recordProposalEvent(
     proposalId: string,
     fromStatus: ProposalStatus | null,

@@ -10,6 +10,7 @@ import CategorySuggester from './transaction/category-suggester';
 import BatchTransactionProcessor from './transaction/batch-transaction-processor';
 import TransactionFilterer from './transaction/transaction-filterer';
 import { getReviewCategoryIds } from './transaction/review-category-service';
+import PayeeProposalService from './payee-proposal-service';
 
 class TransactionService implements TransactionServiceI {
   private readonly actualApiService: ActualApiServiceI;
@@ -22,18 +23,22 @@ class TransactionService implements TransactionServiceI {
 
   private readonly isDryRun: boolean;
 
+  private readonly payeeProposalService?: PayeeProposalService;
+
   constructor(
     actualApiClient: ActualApiServiceI,
     categorySuggester: CategorySuggester,
     transactionProcessor: BatchTransactionProcessor,
     transactionFilterer: TransactionFilterer,
     isDryRun: boolean,
+    payeeProposalService?: PayeeProposalService,
   ) {
     this.actualApiService = actualApiClient;
     this.categorySuggester = categorySuggester;
     this.transactionProcessor = transactionProcessor;
     this.transactionFilterer = transactionFilterer;
     this.isDryRun = isDryRun;
+    this.payeeProposalService = payeeProposalService;
   }
 
   async processTransactions(): Promise<void> {
@@ -53,6 +58,11 @@ class TransactionService implements TransactionServiceI {
     ]);
     console.log(`Found ${rules.length} transaction categorization rules`);
     console.log('rerunMissedTransactions', isFeatureEnabled('rerunMissedTransactions'));
+
+    const payeeProposals = this.payeeProposalService?.createExactDuplicateProposals(payees) ?? [];
+    if (payeeProposals.length > 0) {
+      console.log(`Created ${payeeProposals.length} pending payee normalization proposals`);
+    }
 
     const uncategorizedTransactions = this.transactionFilterer.filterUncategorized(
       transactions,

@@ -74,6 +74,8 @@ import RateLimiter from './utils/rate-limiter';
 import OperationalDatabase from './operations/operational-database';
 import ReviewCategoryService from './transaction/review-category-service';
 import UnidentifiedCategoryStrategy from './transaction/processing-strategy/unidentified-category-strategy';
+import PayeeNormalizer from './payee-normalizer';
+import PayeeProposalService from './payee-proposal-service';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -204,6 +206,9 @@ const transactionService = new TransactionService(
   batchTransactionProcessor,
   transactionFilterer,
   isDryRun,
+  operationalDatabase
+    ? new PayeeProposalService(operationalDatabase, new PayeeNormalizer())
+    : undefined,
 );
 
 const actualAi = new ActualAiService(
