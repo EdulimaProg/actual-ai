@@ -88,7 +88,7 @@ export interface CategorySuggestion {
 }
 
 export interface UnifiedResponse {
-  type: 'existing' | 'new' | 'rule';
+  type: 'existing' | 'new' | 'rule' | 'unidentified';
   categoryId?: string;
   ruleName?: string;
   newCategory?: CategorySuggestion;

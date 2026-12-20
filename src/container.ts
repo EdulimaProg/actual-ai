@@ -72,6 +72,8 @@ import TransactionProcessor from './transaction/transaction-processor';
 import TransactionFilterer from './transaction/transaction-filterer';
 import RateLimiter from './utils/rate-limiter';
 import OperationalDatabase from './operations/operational-database';
+import ReviewCategoryService from './transaction/review-category-service';
+import UnidentifiedCategoryStrategy from './transaction/processing-strategy/unidentified-category-strategy';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -175,13 +177,18 @@ const categorySuggester = new CategorySuggester(
 );
 
 const newCategoryStrategy = new NewCategoryStrategy();
+const unidentifiedCategoryStrategy = new UnidentifiedCategoryStrategy(
+  actualApiService,
+  new ReviewCategoryService(actualApiService),
+  tagService,
+);
 
 const transactionProcessor = new TransactionProcessor(
   actualApiService,
   llmService,
   promptGenerator,
   tagService,
-  [ruleMatchStrategy, existingCategoryStrategy, newCategoryStrategy],
+  [ruleMatchStrategy, existingCategoryStrategy, newCategoryStrategy, unidentifiedCategoryStrategy],
 );
 
 const batchTransactionProcessor = new BatchTransactionProcessor(
