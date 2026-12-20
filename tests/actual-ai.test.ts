@@ -294,6 +294,25 @@ describe('ActualAiService', () => {
     expect(updatedTransactions[0].notes).toBe('Carrefour XXXX1234567 822-307-2000 #actual-ai-miss');
   });
 
+  it('does not mark a transaction as unidentified when the LLM provider fails', async () => {
+    const originalNotes = 'Carrefour XXXX1234567 822-307-2000';
+    const transaction = GivenActualData.createTransaction(
+      '1',
+      -123,
+      'Carrefour 1234',
+      originalNotes,
+    );
+    inMemoryApiService.setTransactions([transaction]);
+    mockedLlmService.setError(new Error('Provider unavailable'));
+
+    sut = new ActualAiService(transactionService, inMemoryApiService);
+    await sut.classify();
+
+    const [updatedTransaction] = await inMemoryApiService.getTransactions();
+    expect(updatedTransaction.notes).toBe(originalNotes);
+    expect(updatedTransaction.category).toBeUndefined();
+  });
+
   it('It should skip transaction not guessed before', async () => {
     // Arrange
     const transaction = GivenActualData.createTransaction(
