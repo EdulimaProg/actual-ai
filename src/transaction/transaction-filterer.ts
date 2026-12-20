@@ -61,13 +61,6 @@ class TransactionFilterer {
 
     filteredTransactions = this.applyFilter(
       filteredTransactions,
-      (transaction) => (transaction.imported_payee !== null && transaction.imported_payee !== '')
-          || (transaction.payee !== null && transaction.payee !== ''),
-      'Has no payee / imported_payee',
-    );
-
-    filteredTransactions = this.applyFilter(
-      filteredTransactions,
       (transaction) => isFeatureEnabled('rerunMissedTransactions') || !this.tagService.isNotGuessed(transaction.notes ?? ''),
       'It was not guessed before',
     );

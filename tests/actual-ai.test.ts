@@ -345,6 +345,23 @@ describe('ActualAiService', () => {
     expect(updatedTransaction.notes).toContain(NOT_GUESSED_TAG);
   });
 
+  it('assigns the review category without calling the LLM when identification data is absent', async () => {
+    const transaction = GivenActualData.createTransaction('1', -4, '', '');
+    inMemoryApiService.setTransactions([transaction]);
+    const askSpy = jest.spyOn(mockedLlmService, 'ask');
+
+    sut = new ActualAiService(transactionService, inMemoryApiService);
+    await sut.classify();
+
+    const [updatedTransaction] = await inMemoryApiService.getTransactions();
+    const groups = await inMemoryApiService.getCategoryGroups();
+    const reviewCategory = groups.find((group) => group.name === 'Gastos não Identificados')
+      ?.categories?.find((category) => category.name === 'Não identificado');
+    expect(updatedTransaction.category).toBe(reviewCategory?.id);
+    expect(updatedTransaction.notes).toBe(NOT_GUESSED_TAG);
+    expect(askSpy).not.toHaveBeenCalled();
+  });
+
   it('It should skip transaction not guessed before', async () => {
     // Arrange
     const transaction = GivenActualData.createTransaction(

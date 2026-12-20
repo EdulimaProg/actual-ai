@@ -73,6 +73,18 @@ class TransactionProcessor {
       }>,
   ): Promise<void> {
     try {
+      if (!this.hasIdentificationData(transaction)) {
+        const unidentifiedResponse: UnifiedResponse = { type: 'unidentified' };
+        const strategy = this.processingStrategies.find(
+          (candidate) => candidate.isSatisfiedBy(unidentifiedResponse),
+        );
+        if (!strategy) {
+          throw new Error('No strategy is configured for unidentified transactions');
+        }
+        await strategy.process(transaction, unidentifiedResponse, categories, suggestedCategories);
+        return;
+      }
+
       const prompt = this.promptGenerator.generate(
         categoryGroups,
         transaction,
@@ -107,6 +119,11 @@ class TransactionProcessor {
     } catch (error) {
       console.error(`Error processing transaction ${transaction.id}:`, error);
     }
+  }
+
+  private hasIdentificationData(transaction: TransactionEntity): boolean {
+    return [transaction.imported_payee, transaction.payee, transaction.notes]
+      .some((value) => typeof value === 'string' && value.trim().length > 0);
   }
 }
 
