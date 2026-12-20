@@ -38,6 +38,10 @@ describe('PromptGenerator', () => {
     ],
   ];
 
+  it('instructs the model to use unidentified when evidence is insufficient', () => {
+    expect(promptTemplate).toContain('return {"type": "unidentified"}');
+  });
+
   // Helper function to safely create template data
   const loadAndRenderTemplate = (
     templateContent: string,

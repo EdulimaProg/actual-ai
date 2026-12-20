@@ -43,6 +43,8 @@ IMPORTANT: You MUST respond with ONLY a valid JSON object using this structure:
 
 If a rule renders as "→ leave uncategorized", that rule explicitly tells you NOT to assign a category. Match it with type "rule" and the ruleName, and OMIT categoryId — do not invent one and do not fall back to "new".
 
+When the available evidence is insufficient to identify an appropriate category, return {"type": "unidentified"}. Do not guess a category.
+
 DO NOT output any text before or after the JSON. Your entire response must be a valid, parsable JSON object.
 
 Examples:
