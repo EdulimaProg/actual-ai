@@ -16,6 +16,8 @@ import CategorySuggester from '../src/transaction/category-suggester';
 import BatchTransactionProcessor from '../src/transaction/batch-transaction-processor';
 import TransactionProcessor from '../src/transaction/transaction-processor';
 import TransactionFilterer from '../src/transaction/transaction-filterer';
+import ReviewCategoryService from '../src/transaction/review-category-service';
+import UnidentifiedCategoryStrategy from '../src/transaction/processing-strategy/unidentified-category-strategy';
 
 // Create a reusable mock for isFeatureEnabled
 const originalIsFeatureEnabled = config.isFeatureEnabled;
@@ -68,7 +70,16 @@ describe('ActualAiService', () => {
       mockedLlmService,
       mockedPromptGenerator,
       tagService,
-      [ruleMatchStrategy, existingCategoryStrategy, new NewCategoryStrategy()],
+      [
+        ruleMatchStrategy,
+        existingCategoryStrategy,
+        new NewCategoryStrategy(),
+        new UnidentifiedCategoryStrategy(
+          inMemoryApiService,
+          new ReviewCategoryService(inMemoryApiService),
+          tagService,
+        ),
+      ],
     );
 
     const batchTransactionProcessor = new BatchTransactionProcessor(
@@ -311,6 +322,27 @@ describe('ActualAiService', () => {
     const [updatedTransaction] = await inMemoryApiService.getTransactions();
     expect(updatedTransaction.notes).toBe(originalNotes);
     expect(updatedTransaction.category).toBeUndefined();
+  });
+
+  it('assigns the review category after a valid unidentified reply', async () => {
+    const transaction = GivenActualData.createTransaction(
+      '1',
+      -123,
+      'Unknown Store',
+      'Unknown Store charge',
+    );
+    inMemoryApiService.setTransactions([transaction]);
+    mockedLlmService.setUnifiedResponse({ type: 'unidentified' });
+
+    sut = new ActualAiService(transactionService, inMemoryApiService);
+    await sut.classify();
+
+    const [updatedTransaction] = await inMemoryApiService.getTransactions();
+    const groups = await inMemoryApiService.getCategoryGroups();
+    const reviewCategory = groups.find((group) => group.name === 'Gastos não Identificados')
+      ?.categories?.find((category) => category.name === 'Não identificado');
+    expect(updatedTransaction.category).toBe(reviewCategory?.id);
+    expect(updatedTransaction.notes).toContain(NOT_GUESSED_TAG);
   });
 
   it('It should skip transaction not guessed before', async () => {
@@ -653,7 +685,16 @@ describe('ActualAiService', () => {
         mockedLlmService,
         mockedPromptGenerator,
         tagService,
-        [ruleMatchStrategy, existingCategoryStrategy, new NewCategoryStrategy()],
+        [
+          ruleMatchStrategy,
+          existingCategoryStrategy,
+          new NewCategoryStrategy(),
+          new UnidentifiedCategoryStrategy(
+            dryRunApiService,
+            new ReviewCategoryService(dryRunApiService),
+            tagService,
+          ),
+        ],
       );
       const batchTransactionProcessor = new BatchTransactionProcessor(transactionProcessor, 20);
       dryRunTransactionService = new TransactionService(
@@ -716,6 +757,26 @@ describe('ActualAiService', () => {
       const updatedTransactions = await dryRunApiService.getTransactions();
       expect(updatedTransactions[0].category).toBeUndefined();
       expect(updatedTransactions[0].notes).toBe('Carrefour XXXX1234567 822-307-2000');
+    });
+
+    it('does not create review categories after a valid unidentified reply in dry run mode', async () => {
+      const transaction = GivenActualData.createTransaction(
+        '1',
+        -123,
+        'Unknown Store',
+        'Unknown Store charge',
+      );
+      dryRunApiService.setTransactions([transaction]);
+      mockedLlmService.setUnifiedResponse({ type: 'unidentified' });
+
+      sut = new ActualAiService(dryRunTransactionService, dryRunApiService);
+      await sut.classify();
+
+      const [updatedTransaction] = await dryRunApiService.getTransactions();
+      const groups = await dryRunApiService.getCategoryGroups();
+      expect(updatedTransaction.category).toBeUndefined();
+      expect(updatedTransaction.notes).toBe('Unknown Store charge');
+      expect(groups.some((group) => group.name === 'Gastos não Identificados')).toBe(false);
     });
   });
 });

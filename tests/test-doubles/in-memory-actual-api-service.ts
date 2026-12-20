@@ -120,6 +120,9 @@ export default class InMemoryActualApiService implements ActualApiServiceI {
   }
 
   async createCategory(name: string, groupId: string, isIncome = false): Promise<string> {
+    if (this.isDryRun) {
+      return Promise.resolve('dry run');
+    }
     const categoryId = `cat-${Date.now()}`;
     const newCategory: APICategoryEntity = {
       id: categoryId,
@@ -143,6 +146,9 @@ export default class InMemoryActualApiService implements ActualApiServiceI {
   }
 
   async createCategoryGroup(name: string): Promise<string> {
+    if (this.isDryRun) {
+      return Promise.resolve('dry run');
+    }
     const groupId = `group-${Date.now()}`;
     const newGroup: APICategoryGroupEntity = {
       id: groupId,
