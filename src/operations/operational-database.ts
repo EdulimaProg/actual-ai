@@ -18,6 +18,7 @@ export interface OperationalOperation extends StartOperationInput {
 }
 
 export type ProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'STALE' | 'EXECUTING' | 'APPLIED' | 'FAILED' | 'CANCELLED';
+export type AutomationMode = 'DISABLED' | 'ASSISTED' | 'AUTOMATIC';
 
 export interface CreateProposalInput {
   automationType: string;
@@ -43,6 +44,15 @@ export interface ProposalEvent {
   actor: string;
   reason: string;
   occurredAt: string;
+}
+
+export interface AutomationPolicy {
+  id: string;
+  automationType: string;
+  mode: AutomationMode;
+  policy: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 type OperationRow = {
@@ -77,6 +87,15 @@ type ProposalEventRow = {
   actor: string;
   reason: string;
   occurred_at: string;
+};
+
+type AutomationPolicyRow = {
+  id: string;
+  automation_type: string;
+  mode: AutomationMode;
+  policy_json: string;
+  created_at: string;
+  updated_at: string;
 };
 
 const INITIAL_MIGRATION = '001_initial_operational_schema';
@@ -238,6 +257,48 @@ class OperationalDatabase {
     ).all(proposalId).map((row) => this.toProposalEvent(row as ProposalEventRow));
   }
 
+  public setAutomationPolicy(
+    automationType: string,
+    mode: AutomationMode,
+    policy: Record<string, unknown>,
+  ): AutomationPolicy {
+    const existing = this.getAutomationPolicy(automationType);
+    const now = new Date().toISOString();
+    const result: AutomationPolicy = {
+      id: existing?.id ?? randomUUID(),
+      automationType,
+      mode,
+      policy,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    this.database.prepare(`
+      INSERT INTO automation_policies (
+        id, automation_type, mode, policy_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(automation_type) DO UPDATE SET
+        mode = excluded.mode,
+        policy_json = excluded.policy_json,
+        updated_at = excluded.updated_at
+    `).run(
+      result.id,
+      result.automationType,
+      result.mode,
+      JSON.stringify(result.policy),
+      result.createdAt,
+      result.updatedAt,
+    );
+    return result;
+  }
+
+  public getAutomationPolicy(automationType: string): AutomationPolicy | undefined {
+    const row = this.database.prepare(
+      'SELECT * FROM automation_policies WHERE automation_type = ?',
+    ).get(automationType) as AutomationPolicyRow | undefined;
+    return row ? this.toAutomationPolicy(row) : undefined;
+  }
+
   public close(): void {
     if (!this.closed) {
       this.database.close();
@@ -373,7 +434,7 @@ class OperationalDatabase {
     };
   }
 
-  private getProposal(id: string): Proposal | undefined {
+  public getProposal(id: string): Proposal | undefined {
     const row = this.database.prepare(
       'SELECT * FROM proposals WHERE id = ?',
     ).get(id) as ProposalRow | undefined;
@@ -429,6 +490,17 @@ class OperationalDatabase {
       actor: row.actor,
       reason: row.reason,
       occurredAt: row.occurred_at,
+    };
+  }
+
+  private toAutomationPolicy(row: AutomationPolicyRow): AutomationPolicy {
+    return {
+      id: row.id,
+      automationType: row.automation_type,
+      mode: row.mode,
+      policy: JSON.parse(row.policy_json) as Record<string, unknown>,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     };
   }
 }
