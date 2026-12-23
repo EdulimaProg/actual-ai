@@ -77,6 +77,7 @@ import UnidentifiedCategoryStrategy from './transaction/processing-strategy/unid
 import PayeeNormalizer from './payee-normalizer';
 import PayeeProposalService from './payee-proposal-service';
 import ManagedTagService from './transaction/managed-tag-service';
+import MerchantResearchService from './transaction/merchant-research-service';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -185,6 +186,9 @@ const unidentifiedCategoryStrategy = new UnidentifiedCategoryStrategy(
   new ReviewCategoryService(actualApiService),
   tagService,
 );
+const merchantResearchService = operationalDatabase
+  ? new MerchantResearchService(operationalDatabase, llmService)
+  : undefined;
 
 const transactionProcessor = new TransactionProcessor(
   actualApiService,
@@ -192,6 +196,7 @@ const transactionProcessor = new TransactionProcessor(
   promptGenerator,
   tagService,
   [ruleMatchStrategy, existingCategoryStrategy, newCategoryStrategy, unidentifiedCategoryStrategy],
+  merchantResearchService,
 );
 
 const batchTransactionProcessor = new BatchTransactionProcessor(

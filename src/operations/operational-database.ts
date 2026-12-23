@@ -100,6 +100,13 @@ type AutomationPolicyRow = {
 
 const INITIAL_MIGRATION = '001_initial_operational_schema';
 const PROPOSAL_MIGRATION = '002_proposals_and_audit';
+const MERCHANT_RESEARCH_MIGRATION = '003_merchant_research_cache';
+
+export interface MerchantResearchCacheEntry {
+  merchantKey: string;
+  research: string;
+  updatedAt: string;
+}
 
 const allowedProposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
   PENDING: ['APPROVED', 'REJECTED', 'CANCELLED', 'STALE'],
@@ -125,12 +132,34 @@ class OperationalDatabase {
     this.createMigrationTable();
     this.applyMigration(INITIAL_MIGRATION, () => this.createOperationalTables());
     this.applyMigration(PROPOSAL_MIGRATION, () => this.createProposalTables());
+    this.applyMigration(MERCHANT_RESEARCH_MIGRATION, () => this.createMerchantResearchCache());
   }
 
   public getAppliedMigrations(): string[] {
     return this.database.prepare(
       'SELECT name FROM schema_migrations ORDER BY name',
     ).all().map((row) => String(row.name));
+  }
+
+  public getMerchantResearch(merchantKey: string): MerchantResearchCacheEntry | undefined {
+    const row = this.database.prepare(
+      'SELECT * FROM merchant_research_cache WHERE merchant_key = ?',
+    ).get(merchantKey) as { merchant_key: string; research: string; updated_at: string } | undefined;
+    return row ? {
+      merchantKey: row.merchant_key,
+      research: row.research,
+      updatedAt: row.updated_at,
+    } : undefined;
+  }
+
+  public saveMerchantResearch(merchantKey: string, research: string): MerchantResearchCacheEntry {
+    const result = { merchantKey, research, updatedAt: new Date().toISOString() };
+    this.database.prepare(`
+      INSERT INTO merchant_research_cache (merchant_key, research, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(merchant_key) DO UPDATE SET research = excluded.research, updated_at = excluded.updated_at
+    `).run(result.merchantKey, result.research, result.updatedAt);
+    return result;
   }
 
   public startOperation(input: StartOperationInput): OperationalOperation {
@@ -411,6 +440,16 @@ class OperationalDatabase {
 
       CREATE INDEX IF NOT EXISTS proposals_status_idx ON proposals (status);
       CREATE INDEX IF NOT EXISTS proposal_events_proposal_idx ON proposal_events (proposal_id);
+    `);
+  }
+
+  private createMerchantResearchCache(): void {
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS merchant_research_cache (
+        merchant_key TEXT PRIMARY KEY NOT NULL,
+        research TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
   }
 

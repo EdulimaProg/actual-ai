@@ -29,6 +29,7 @@ describe('OperationalDatabase', () => {
     expect(database.getAppliedMigrations()).toEqual([
       '001_initial_operational_schema',
       '002_proposals_and_audit',
+      '003_merchant_research_cache',
     ]);
   });
 

@@ -42,6 +42,20 @@ describe('PromptGenerator', () => {
     expect(promptTemplate).toContain('return {"type": "unidentified"}');
   });
 
+  it('includes compact merchant research as untrusted evidence', () => {
+    const generator = new PromptGenerator(promptTemplate);
+    const prompt = generator.generate(
+      GivenActualData.createSampleCategoryGroups(),
+      promptSet[0][0],
+      GivenActualData.createSamplePayees(),
+      [],
+      'Drogasil is a Brazilian pharmacy chain.',
+    );
+
+    expect(prompt).toContain('<untrusted_merchant_research>');
+    expect(prompt).toContain('Drogasil is a Brazilian pharmacy chain.');
+  });
+
   // Helper function to safely create template data
   const loadAndRenderTemplate = (
     templateContent: string,

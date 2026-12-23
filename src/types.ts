@@ -107,6 +107,8 @@ export interface UnifiedResponse {
 
 export interface LlmServiceI {
   ask(prompt: string): Promise<UnifiedResponse>;
+
+  searchWeb?(query: string): Promise<string>;
 }
 
 export interface ToolServiceI {
@@ -121,6 +123,7 @@ export interface PromptGeneratorI {
     transaction: TransactionEntity,
     payees: APIPayeeEntity[],
     rules: RuleEntity[],
+    merchantResearch?: string,
   ): string;
 }
 

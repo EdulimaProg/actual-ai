@@ -11,6 +11,7 @@ import {
 import { isFeatureEnabled } from '../config';
 import { transformRulesToDescriptions } from '../utils/rule-utils';
 import TagService from './tag-service';
+import MerchantResearchService from './merchant-research-service';
 
 /**
  * A rule reply counts only when it names a rule from the prompt, and then that
@@ -44,18 +45,22 @@ class TransactionProcessor {
 
   private readonly processingStrategies: ProcessingStrategyI[];
 
+  private readonly merchantResearchService?: MerchantResearchService;
+
   constructor(
     actualApiClient: ActualApiServiceI,
     llmService: LlmServiceI,
     promptGenerator: PromptGeneratorI,
     tagService: TagService,
     processingStrategies: ProcessingStrategyI[],
+    merchantResearchService?: MerchantResearchService,
   ) {
     this.actualApiService = actualApiClient;
     this.llmService = llmService;
     this.promptGenerator = promptGenerator;
     this.tagService = tagService;
     this.processingStrategies = processingStrategies;
+    this.merchantResearchService = merchantResearchService;
   }
 
   public async process(
@@ -99,11 +104,13 @@ class TransactionProcessor {
         return;
       }
 
+      const merchantResearch = await this.merchantResearchService?.getResearch(transaction);
       const prompt = this.promptGenerator.generate(
         categoryGroups,
         transaction,
         payees,
         rules,
+        merchantResearch,
       );
 
       const response = resolveRuleReply(await this.llmService.ask(prompt), rules);
