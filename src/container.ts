@@ -76,6 +76,7 @@ import ReviewCategoryService from './transaction/review-category-service';
 import UnidentifiedCategoryStrategy from './transaction/processing-strategy/unidentified-category-strategy';
 import PayeeNormalizer from './payee-normalizer';
 import PayeeProposalService from './payee-proposal-service';
+import ManagedTagService from './transaction/managed-tag-service';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -214,6 +215,7 @@ const transactionService = new TransactionService(
 const actualAi = new ActualAiService(
   transactionService,
   actualApiService,
+  new ManagedTagService(actualApiService),
 );
 
 export default actualAi;

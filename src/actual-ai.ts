@@ -3,18 +3,23 @@ import {
 } from './types';
 import { formatError } from './utils/error-utils';
 import { isFeatureEnabled } from './config';
+import ManagedTagService from './transaction/managed-tag-service';
 
 class ActualAiService implements ActualAiServiceI {
   private readonly transactionService: TransactionServiceI;
 
   private readonly actualApiService: ActualApiServiceI;
 
+  private readonly managedTagService?: ManagedTagService;
+
   constructor(
     transactionService: TransactionServiceI,
     actualApiService: ActualApiServiceI,
+    managedTagService?: ManagedTagService,
   ) {
     this.transactionService = transactionService;
     this.actualApiService = actualApiService;
+    this.managedTagService = managedTagService;
   }
 
   public async classify() {
@@ -23,6 +28,12 @@ class ActualAiService implements ActualAiServiceI {
     try {
       await this.actualApiService.initializeApi();
       isBudgetOpen = true;
+
+      try {
+        await this.managedTagService?.ensureActualAiTags();
+      } catch (error) {
+        console.error('Could not ensure Actual AI managed tags:', formatError(error));
+      }
 
       try {
         if (isFeatureEnabled('syncAccountsBeforeClassify')) {

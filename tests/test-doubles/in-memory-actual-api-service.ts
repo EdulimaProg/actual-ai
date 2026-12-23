@@ -5,7 +5,7 @@ import {
   APIPayeeEntity,
 } from '@actual-app/core/src/server/api-models';
 import { RuleEntity, TransactionEntity } from '@actual-app/core/src/types/models';
-import { ActualApiServiceI } from '../../src/types';
+import { ActualApiServiceI, ActualTag } from '../../src/types';
 
 export default class InMemoryActualApiService implements ActualApiServiceI {
   private categoryGroups: APICategoryGroupEntity[] = [];
@@ -13,6 +13,8 @@ export default class InMemoryActualApiService implements ActualApiServiceI {
   private categories: (APICategoryEntity | APICategoryGroupEntity)[] = [];
 
   private payees: APIPayeeEntity[] = [];
+
+  private tags: ActualTag[] = [];
 
   private accounts: APIAccountEntity[] = [];
 
@@ -66,6 +68,19 @@ export default class InMemoryActualApiService implements ActualApiServiceI {
 
   setPayees(payees: APIPayeeEntity[]): void {
     this.payees = payees;
+  }
+
+  async getTags(): Promise<ActualTag[]> {
+    return Promise.resolve(this.tags);
+  }
+
+  async createTag(tag: Omit<ActualTag, 'id'>): Promise<string> {
+    if (this.isDryRun) {
+      return Promise.resolve('dry run');
+    }
+    const id = `tag-${this.tags.length + 1}`;
+    this.tags.push({ id, ...tag });
+    return Promise.resolve(id);
   }
 
   async getTransactions(): Promise<TransactionEntity[]> {

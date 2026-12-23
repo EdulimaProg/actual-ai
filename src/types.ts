@@ -12,6 +12,13 @@ import {
 export type APICategoryEntity = ImportedAPICategoryEntity | CategoryEntity;
 export type APICategoryGroupEntity = ImportedAPICategoryGroupEntity | CategoryGroupEntity;
 
+export interface ActualTag {
+  id: string;
+  tag: string;
+  color?: string;
+  description?: string;
+}
+
 export interface LlmModelI {
   ask(prompt: string, possibleAnswers: string[]): Promise<string>;
 }
@@ -40,6 +47,10 @@ export interface ActualApiServiceI {
   getRules(): Promise<RuleEntity[]>
 
   getPayeeRules(payeeId: string): Promise<RuleEntity[]>
+
+  getTags(): Promise<ActualTag[]>
+
+  createTag(tag: Omit<ActualTag, 'id'>): Promise<string>
 
   updateTransactionNotes(id: string, notes: string): Promise<void>
 

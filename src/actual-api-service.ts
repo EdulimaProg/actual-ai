@@ -5,7 +5,7 @@ import {
   APIPayeeEntity,
 } from '@actual-app/core/src/server/api-models';
 import { TransactionEntity, RuleEntity } from '@actual-app/core/src/types/models';
-import { ActualApiServiceI } from './types';
+import { ActualApiServiceI, ActualTag } from './types';
 import DataDirLock from './utils/data-dir-lock';
 import suppressConsoleLogsAsync from './utils';
 
@@ -156,6 +156,20 @@ class ActualApiService implements ActualApiServiceI {
   public async getPayeeRules(payeeId: string): Promise<RuleEntity[]> {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return this.actualApiClient.getPayeeRules(payeeId);
+  }
+
+  public async getTags(): Promise<ActualTag[]> {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+    return this.actualApiClient.getTags();
+  }
+
+  public async createTag(tag: Omit<ActualTag, 'id'>): Promise<string> {
+    if (this.isDryRun) {
+      console.log(`DRY RUN: Would create managed tag: ${tag.tag}`);
+      return 'dry run';
+    }
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+    return this.actualApiClient.createTag(tag);
   }
 
   public async updateTransactionNotes(id: string, notes: string): Promise<void> {
