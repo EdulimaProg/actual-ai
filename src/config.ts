@@ -71,6 +71,10 @@ export const tokensPerMinuteOverride = parseRateLimitEnv(
   process.env.TOKENS_PER_MINUTE,
   'TOKENS_PER_MINUTE',
 );
+const parsedLlmBatchSize = Number.parseInt(process.env.LLM_BATCH_SIZE ?? '', 10);
+export const llmBatchSize = Number.isFinite(parsedLlmBatchSize)
+  ? Math.min(Math.max(parsedLlmBatchSize, 1), 10)
+  : 3;
 export interface FeatureFlag {
   enabled: boolean;
   defaultValue: boolean;

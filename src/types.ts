@@ -108,6 +108,8 @@ export interface UnifiedResponse {
 export interface LlmServiceI {
   ask(prompt: string): Promise<UnifiedResponse>;
 
+  askBatch?(prompt: string, transactionIds: Set<string>): Promise<Map<string, UnifiedResponse>>;
+
   searchWeb?(query: string): Promise<string>;
 }
 

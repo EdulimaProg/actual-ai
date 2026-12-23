@@ -92,4 +92,30 @@ function parseLlmResponse(text: string): UnifiedResponse {
   }
 }
 
-export { parseLlmResponse, cleanJsonResponse };
+function parseBatchLlmResponses(
+  text: string,
+  requestedTransactionIds: Set<string>,
+): Map<string, UnifiedResponse> {
+  const cleanedText = cleanJsonResponse(text);
+  const parsed = JSON.parse(cleanedText) as unknown;
+  if (!Array.isArray(parsed)) {
+    throw new Error('Batch LLM response must be a JSON array');
+  }
+
+  const responses = new Map<string, UnifiedResponse>();
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as { id?: unknown; response?: unknown };
+    if (typeof candidate.id !== 'string' || !requestedTransactionIds.has(candidate.id)) continue;
+    if (responses.has(candidate.id) || candidate.response === undefined) continue;
+
+    try {
+      responses.set(candidate.id, parseLlmResponse(JSON.stringify(candidate.response)));
+    } catch {
+      console.warn(`Ignoring invalid batch response for transaction ${candidate.id}`);
+    }
+  }
+  return responses;
+}
+
+export { parseLlmResponse, parseBatchLlmResponses, cleanJsonResponse };

@@ -88,4 +88,28 @@ describe('LlmService error handling', () => {
 
     expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 0 }));
   });
+
+  test('parses valid responses from one batch request', async () => {
+    jest.doMock('ai', () => ({
+      generateText: jest.fn().mockResolvedValue({
+        text: '[{"id":"one","response":{"type":"existing","categoryId":"groceries"}}]',
+      }),
+    }));
+    const LlmService = (await import('../src/llm-service')).default;
+    const llmModelFactory: LlmModelFactoryI = {
+      create: () => ({}) as LanguageModel,
+      getProvider: () => 'groq',
+      getModelProvider: () => 'groq',
+    };
+    const rateLimiter = new RateLimiter();
+    rateLimiter.executeWithRateLimiting = async <T>(
+      _provider: string,
+      op: () => Promise<T>,
+    ): Promise<T> => op();
+    const svc = new LlmService(llmModelFactory, rateLimiter, true, undefined);
+
+    await expect(svc.askBatch('prompt', new Set(['one']))).resolves.toEqual(
+      new Map([['one', { type: 'existing', categoryId: 'groceries' }]]),
+    );
+  });
 });

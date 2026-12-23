@@ -6,7 +6,7 @@ import {
 } from './types';
 import RateLimiter from './utils/rate-limiter';
 import { PROVIDER_LIMITS } from './utils/provider-limits';
-import { parseLlmResponse } from './utils/json-utils';
+import { parseBatchLlmResponses, parseLlmResponse } from './utils/json-utils';
 
 /**
  * AI SDK 4 sends `temperature: 0` when none is given, and some models (e.g. Claude Opus 5.5)
@@ -150,6 +150,37 @@ export default class LlmService implements LlmServiceI {
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.error(`Error during LLM request to ${this.provider}: ${errorMsg}`);
+      throw error;
+    }
+  }
+
+  public async askBatch(
+    prompt: string,
+    transactionIds: Set<string>,
+  ): Promise<Map<string, UnifiedResponse>> {
+    try {
+      console.log(`Making batch LLM request to ${this.provider} for ${transactionIds.size} transactions`);
+
+      return await this.rateLimiter.executeWithRateLimiting(this.provider, async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+        try {
+          const { text } = await generateText({
+            model: this.model,
+            prompt,
+            temperature: this.temperature,
+            maxSteps: 1,
+            maxRetries: 0,
+            abortSignal: controller.signal,
+          });
+          return parseBatchLlmResponses(text, transactionIds);
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      console.error(`Error during batch LLM request to ${this.provider}: ${errorMsg}`);
       throw error;
     }
   }

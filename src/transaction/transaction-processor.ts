@@ -14,6 +14,7 @@ import TagService from './tag-service';
 import MerchantResearchService from './merchant-research-service';
 import { DailyRequestLimitReachedError } from '../utils/rate-limiter';
 import ClassificationCache from './classification-cache';
+import BatchPromptGenerator from '../batch-prompt-generator';
 
 /**
  * A rule reply counts only when it names a rule from the prompt, and then that
@@ -51,6 +52,10 @@ class TransactionProcessor {
 
   private readonly classificationCache?: ClassificationCache;
 
+  private readonly batchPromptGenerator?: BatchPromptGenerator;
+
+  private readonly llmBatchSize: number;
+
   constructor(
     actualApiClient: ActualApiServiceI,
     llmService: LlmServiceI,
@@ -59,6 +64,8 @@ class TransactionProcessor {
     processingStrategies: ProcessingStrategyI[],
     merchantResearchService?: MerchantResearchService,
     classificationCache?: ClassificationCache,
+    batchPromptGenerator?: BatchPromptGenerator,
+    llmBatchSize = 3,
   ) {
     this.actualApiService = actualApiClient;
     this.llmService = llmService;
@@ -67,6 +74,8 @@ class TransactionProcessor {
     this.processingStrategies = processingStrategies;
     this.merchantResearchService = merchantResearchService;
     this.classificationCache = classificationCache;
+    this.batchPromptGenerator = batchPromptGenerator;
+    this.llmBatchSize = llmBatchSize;
   }
 
   public async process(
@@ -132,30 +141,11 @@ class TransactionProcessor {
         merchantResearch,
       );
 
-      const response = resolveRuleReply(await this.llmService.ask(prompt), rules);
-      this.classificationCache?.save(transaction, response);
-
-      // Without suggestNewCategories a suggested category is never created, so the
-      // transaction would stay as it is and be sent to the model again on every run.
-      if (response.type === 'new' && !isFeatureEnabled('suggestNewCategories')) {
-        console.log(`Transaction ${transaction.id}: the model suggests a new category, but suggestNewCategories is off`);
-        await this.actualApiService.updateTransactionNotes(
-          transaction.id,
-          this.tagService.addNotGuessedTag(transaction.notes ?? ''),
-        );
-        return;
-      }
-
-      const strategy = this.processingStrategies.find((s) => s.isSatisfiedBy(response));
-      if (strategy) {
-        await strategy.process(transaction, response, categories, suggestedCategories);
-        return;
-      }
-
-      console.warn(`Unexpected response format: ${JSON.stringify(response)}`);
-      await this.actualApiService.updateTransactionNotes(
-        transaction.id,
-        this.tagService.addNotGuessedTag(transaction.notes ?? ''),
+      await this.applyResponse(
+        transaction,
+        resolveRuleReply(await this.llmService.ask(prompt), rules),
+        categories,
+        suggestedCategories,
       );
     } catch (error) {
       if (error instanceof DailyRequestLimitReachedError) {
@@ -163,6 +153,176 @@ class TransactionProcessor {
       }
       console.error(`Error processing transaction ${transaction.id}:`, error);
     }
+  }
+
+  public async processBatch(
+    transactions: TransactionEntity[],
+    categoryGroups: APICategoryGroupEntity[],
+    payees: APIPayeeEntity[],
+    rules: RuleEntity[],
+    categories: (APICategoryEntity | APICategoryGroupEntity)[],
+    historicalCategoryIds: Map<string, string>,
+    suggestedCategories: Map<string, {
+      name: string;
+      groupName: string;
+      groupIsNew: boolean;
+      groupId?: string;
+      transactions: TransactionEntity[];
+    }>,
+  ): Promise<void> {
+    if (!this.llmService.askBatch || !this.batchPromptGenerator || this.merchantResearchService) {
+      await this.processSequentially(
+        transactions,
+        categoryGroups,
+        payees,
+        rules,
+        categories,
+        historicalCategoryIds,
+        suggestedCategories,
+      );
+      return;
+    }
+
+    const candidates: TransactionEntity[] = [];
+    for (const transaction of transactions) {
+      const historicalCategoryId = historicalCategoryIds.get(transaction.id);
+      const cachedResponse = this.classificationCache?.get(transaction);
+      const canUseCache = cachedResponse && this.isUsableCachedResponse(cachedResponse, categories);
+      if (historicalCategoryId || !this.hasIdentificationData(transaction) || canUseCache) {
+        await this.process(
+          transaction,
+          categoryGroups,
+          payees,
+          rules,
+          categories,
+          suggestedCategories,
+          historicalCategoryId,
+        );
+      } else {
+        candidates.push(transaction);
+      }
+    }
+
+    if (candidates.length < 2) {
+      await this.processSequentially(
+        candidates,
+        categoryGroups,
+        payees,
+        rules,
+        categories,
+        historicalCategoryIds,
+        suggestedCategories,
+      );
+      return;
+    }
+
+    for (let start = 0; start < candidates.length; start += this.llmBatchSize) {
+      const chunk = candidates.slice(start, start + this.llmBatchSize);
+      if (chunk.length === 1) {
+        await this.processSequentially(
+          chunk,
+          categoryGroups,
+          payees,
+          rules,
+          categories,
+          historicalCategoryIds,
+          suggestedCategories,
+        );
+        continue;
+      }
+
+      console.log(`Making one LLM batch request for ${chunk.length} transactions`);
+      const responses = await this.llmService.askBatch(
+        this.batchPromptGenerator.generate(categoryGroups, chunk, payees, rules),
+        new Set(chunk.map((transaction) => transaction.id)),
+      );
+
+      for (const transaction of chunk) {
+        const response = responses.get(transaction.id);
+        if (response) {
+          await this.applyResponse(
+            transaction,
+            resolveRuleReply(response, rules),
+            categories,
+            suggestedCategories,
+          );
+        } else {
+          console.warn(`Batch response missing transaction ${transaction.id}; using individual request`);
+          await this.process(
+            transaction,
+            categoryGroups,
+            payees,
+            rules,
+            categories,
+            suggestedCategories,
+            historicalCategoryIds.get(transaction.id),
+          );
+        }
+      }
+    }
+  }
+
+  private async processSequentially(
+    transactions: TransactionEntity[],
+    categoryGroups: APICategoryGroupEntity[],
+    payees: APIPayeeEntity[],
+    rules: RuleEntity[],
+    categories: (APICategoryEntity | APICategoryGroupEntity)[],
+    historicalCategoryIds: Map<string, string>,
+    suggestedCategories: Map<string, {
+      name: string;
+      groupName: string;
+      groupIsNew: boolean;
+      groupId?: string;
+      transactions: TransactionEntity[];
+    }>,
+  ): Promise<void> {
+    for (const transaction of transactions) {
+      await this.process(
+        transaction,
+        categoryGroups,
+        payees,
+        rules,
+        categories,
+        suggestedCategories,
+        historicalCategoryIds.get(transaction.id),
+      );
+    }
+  }
+
+  private async applyResponse(
+    transaction: TransactionEntity,
+    response: UnifiedResponse,
+    categories: (APICategoryEntity | APICategoryGroupEntity)[],
+    suggestedCategories: Map<string, {
+      name: string;
+      groupName: string;
+      groupIsNew: boolean;
+      groupId?: string;
+      transactions: TransactionEntity[];
+    }>,
+  ): Promise<void> {
+    this.classificationCache?.save(transaction, response);
+    if (response.type === 'new' && !isFeatureEnabled('suggestNewCategories')) {
+      console.log(`Transaction ${transaction.id}: the model suggests a new category, but suggestNewCategories is off`);
+      await this.actualApiService.updateTransactionNotes(
+        transaction.id,
+        this.tagService.addNotGuessedTag(transaction.notes ?? ''),
+      );
+      return;
+    }
+
+    const strategy = this.processingStrategies.find((candidate) => candidate.isSatisfiedBy(response));
+    if (strategy) {
+      await strategy.process(transaction, response, categories, suggestedCategories);
+      return;
+    }
+
+    console.warn(`Unexpected response format: ${JSON.stringify(response)}`);
+    await this.actualApiService.updateTransactionNotes(
+      transaction.id,
+      this.tagService.addNotGuessedTag(transaction.notes ?? ''),
+    );
   }
 
   private hasIdentificationData(transaction: TransactionEntity): boolean {

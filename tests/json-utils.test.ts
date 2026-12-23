@@ -1,4 +1,4 @@
-import { parseLlmResponse } from '../src/utils/json-utils';
+import { parseBatchLlmResponses, parseLlmResponse } from '../src/utils/json-utils';
 
 describe('parseLlmResponse', () => {
   it('parses an existing-category response', () => {
@@ -36,5 +36,19 @@ describe('parseLlmResponse', () => {
     );
     expect(result.type).toBe('new');
     expect(result.newCategory).toEqual({ name: 'Pets', groupName: 'Home', groupIsNew: true });
+  });
+});
+
+describe('parseBatchLlmResponses', () => {
+  it('returns only valid responses for requested transaction ids', () => {
+    const responses = parseBatchLlmResponses(JSON.stringify([
+      { id: 'transaction-1', response: { type: 'existing', categoryId: 'groceries' } },
+      { id: 'unknown', response: { type: 'existing', categoryId: 'ignored' } },
+      { id: 'transaction-2', response: { type: 'unidentified' } },
+    ]), new Set(['transaction-1', 'transaction-2']));
+
+    expect(responses.get('transaction-1')).toEqual({ type: 'existing', categoryId: 'groceries' });
+    expect(responses.get('transaction-2')).toEqual({ type: 'unidentified' });
+    expect(responses.has('unknown')).toBe(false);
   });
 });

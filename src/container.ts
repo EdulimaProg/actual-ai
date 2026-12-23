@@ -23,6 +23,7 @@ import {
   llmProvider,
   llmTimeoutMs,
   llmTemperature,
+  llmBatchSize,
   notGuessedTag,
   ollamaBaseURL,
   ollamaModel,
@@ -79,6 +80,7 @@ import PayeeProposalService from './payee-proposal-service';
 import ManagedTagService from './transaction/managed-tag-service';
 import MerchantResearchService from './transaction/merchant-research-service';
 import ClassificationCache from './transaction/classification-cache';
+import BatchPromptGenerator from './batch-prompt-generator';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -202,6 +204,8 @@ const transactionProcessor = new TransactionProcessor(
   [ruleMatchStrategy, existingCategoryStrategy, newCategoryStrategy, unidentifiedCategoryStrategy],
   merchantResearchService,
   classificationCache,
+  new BatchPromptGenerator(),
+  llmBatchSize,
 );
 
 const batchTransactionProcessor = new BatchTransactionProcessor(
