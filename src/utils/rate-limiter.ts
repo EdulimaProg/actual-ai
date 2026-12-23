@@ -202,38 +202,55 @@ class RateLimiter {
   }
 
   private isDailyRequestLimit(error: unknown): boolean {
-    return error instanceof Error
-      && (/requests per day\s*\(\s*rpd\s*\)/i.test(error.message)
-        || /\brpd\b/i.test(error.message));
+    if (!(error instanceof Error)) return false;
+
+    const remainingRequests = this.getResponseHeader(error, 'x-ratelimit-remaining-requests');
+    if (remainingRequests === '0') return true;
+
+    return /requests per day\s*\(\s*rpd\s*\)/i.test(error.message)
+      || /\brpd\b/i.test(error.message);
   }
 
   private extractRetryAfterMs(error: unknown): number | undefined {
     if (error instanceof Error) {
       try {
-        // Try to extract from Groq error message
-        const match = /try again in ((\d+)m)?(\d+(\.\d+)?)s/i.exec(error.message);
-        if (match) {
-          const minutes = match[2] ? parseInt(match[2], 10) : 0;
-          const seconds = parseFloat(match[3]);
-          return Math.ceil((minutes * 60 + seconds) * 1000);
+        const retryAfter = this.getResponseHeader(error, 'retry-after');
+        if (retryAfter && !Number.isNaN(Number(retryAfter))) {
+          return Number(retryAfter) * 1000;
         }
 
-        // Try to get from headers if available
-        const rateLimitError = error as Partial<RateLimitError>;
-        if ('responseHeaders' in error && rateLimitError.responseHeaders) {
-          const headers = rateLimitError.responseHeaders;
-          if (headers && 'retry-after' in headers) {
-            const retryAfter = headers['retry-after'];
-            if (retryAfter && !Number.isNaN(Number(retryAfter))) {
-              return Number(retryAfter) * 1000;
-            }
-          }
-        }
+        const resetRequests = this.getResponseHeader(error, 'x-ratelimit-reset-requests');
+        const resetRequestsMs = resetRequests === undefined
+          ? undefined
+          : this.parseDurationMs(resetRequests);
+        if (resetRequestsMs !== undefined) return resetRequestsMs;
+
+        // Try to extract from Groq error message
+        const match = /try again in ((?:(?:\d+)m)?\d+(?:\.\d+)?s)/i.exec(error.message);
+        if (match) return this.parseDurationMs(match[1]);
       } catch (e) {
         console.warn('Error extracting retry-after information:', e);
       }
     }
     return undefined;
+  }
+
+  private getResponseHeader(error: Error, name: string): string | undefined {
+    const headers = (error as Partial<RateLimitError>).responseHeaders;
+    if (!headers) return undefined;
+
+    const expected = name.toLowerCase();
+    const found = Object.entries(headers).find(([key]) => key.toLowerCase() === expected);
+    return found?.[1];
+  }
+
+  private parseDurationMs(value: string): number | undefined {
+    const match = /^(?:(\d+)m)?(\d+(?:\.\d+)?)s$/i.exec(value.trim());
+    if (!match) return undefined;
+
+    const minutes = match[1] ? parseInt(match[1], 10) : 0;
+    const seconds = parseFloat(match[2]);
+    return Math.ceil((minutes * 60 + seconds) * 1000);
   }
 
   private calculateBackoff(

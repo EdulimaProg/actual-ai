@@ -190,6 +190,28 @@ describe('RateLimiter', () => {
       expect(DailyRequestLimitReachedError).toBeDefined();
     });
 
+    it('should detect exhausted daily requests from Groq response headers', async () => {
+      const dailyLimitError = new Error('Too many requests');
+      Object.assign(dailyLimitError, {
+        statusCode: 429,
+        responseHeaders: {
+          'X-RateLimit-Remaining-Requests': '0',
+          'X-RateLimit-Reset-Requests': '14m24s',
+          'Retry-After': '864',
+        },
+      });
+      const operation = jest.fn().mockRejectedValue(dailyLimitError);
+
+      await expect(rateLimiter.executeWithRateLimiting('groq', operation)).rejects.toEqual(
+        expect.objectContaining({
+          name: 'DailyRequestLimitReachedError',
+          retryAfterMs: 864000,
+        }),
+      );
+
+      expect(operation).toHaveBeenCalledTimes(1);
+    });
+
     it('should apply exponential backoff with jitter', async () => {
       // Mock Math.random to return a consistent value for testability
       const randomSpy = jest.spyOn(Math, 'random').mockReturnValue(0.5);
