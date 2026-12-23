@@ -13,6 +13,7 @@ import { transformRulesToDescriptions } from '../utils/rule-utils';
 import TagService from './tag-service';
 import MerchantResearchService from './merchant-research-service';
 import { DailyRequestLimitReachedError } from '../utils/rate-limiter';
+import ClassificationCache from './classification-cache';
 
 /**
  * A rule reply counts only when it names a rule from the prompt, and then that
@@ -48,6 +49,8 @@ class TransactionProcessor {
 
   private readonly merchantResearchService?: MerchantResearchService;
 
+  private readonly classificationCache?: ClassificationCache;
+
   constructor(
     actualApiClient: ActualApiServiceI,
     llmService: LlmServiceI,
@@ -55,6 +58,7 @@ class TransactionProcessor {
     tagService: TagService,
     processingStrategies: ProcessingStrategyI[],
     merchantResearchService?: MerchantResearchService,
+    classificationCache?: ClassificationCache,
   ) {
     this.actualApiService = actualApiClient;
     this.llmService = llmService;
@@ -62,6 +66,7 @@ class TransactionProcessor {
     this.tagService = tagService;
     this.processingStrategies = processingStrategies;
     this.merchantResearchService = merchantResearchService;
+    this.classificationCache = classificationCache;
   }
 
   public async process(
@@ -105,6 +110,19 @@ class TransactionProcessor {
         return;
       }
 
+      const cachedResponse = this.classificationCache?.get(transaction);
+      if (cachedResponse && this.isUsableCachedResponse(cachedResponse, categories)) {
+        console.log(`Using cached classification for transaction ${transaction.id}`);
+        const strategy = this.processingStrategies.find((candidate) => (
+          candidate.isSatisfiedBy(cachedResponse)
+        ));
+        if (!strategy) {
+          throw new Error(`No strategy is configured for cached response ${cachedResponse.type}`);
+        }
+        await strategy.process(transaction, cachedResponse, categories, suggestedCategories);
+        return;
+      }
+
       const merchantResearch = await this.merchantResearchService?.getResearch(transaction);
       const prompt = this.promptGenerator.generate(
         categoryGroups,
@@ -115,6 +133,7 @@ class TransactionProcessor {
       );
 
       const response = resolveRuleReply(await this.llmService.ask(prompt), rules);
+      this.classificationCache?.save(transaction, response);
 
       // Without suggestNewCategories a suggested category is never created, so the
       // transaction would stay as it is and be sent to the model again on every run.
@@ -149,6 +168,16 @@ class TransactionProcessor {
   private hasIdentificationData(transaction: TransactionEntity): boolean {
     return [transaction.imported_payee, transaction.payee, transaction.notes]
       .some((value) => typeof value === 'string' && value.trim().length > 0);
+  }
+
+  private isUsableCachedResponse(
+    response: UnifiedResponse,
+    categories: (APICategoryEntity | APICategoryGroupEntity)[],
+  ): boolean {
+    return response.type === 'unidentified'
+      || (response.type === 'existing'
+        && response.categoryId !== undefined
+        && categories.some((category) => category.id === response.categoryId));
   }
 }
 

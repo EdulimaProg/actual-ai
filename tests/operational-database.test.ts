@@ -30,7 +30,22 @@ describe('OperationalDatabase', () => {
       '001_initial_operational_schema',
       '002_proposals_and_audit',
       '003_merchant_research_cache',
+      '004_classification_cache',
     ]);
+  });
+
+  it('persists a classification response by its fingerprint', () => {
+    database.migrate();
+
+    database.saveClassification('expense|drogasil 3913', 'existing', 'pharmacy');
+
+    expect(database.getClassification('expense|drogasil 3913')).toEqual(
+      expect.objectContaining({
+        fingerprint: 'expense|drogasil 3913',
+        responseType: 'existing',
+        categoryId: 'pharmacy',
+      }),
+    );
   });
 
   it('returns the existing operation for a repeated idempotency key', () => {

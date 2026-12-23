@@ -101,10 +101,20 @@ type AutomationPolicyRow = {
 const INITIAL_MIGRATION = '001_initial_operational_schema';
 const PROPOSAL_MIGRATION = '002_proposals_and_audit';
 const MERCHANT_RESEARCH_MIGRATION = '003_merchant_research_cache';
+const CLASSIFICATION_CACHE_MIGRATION = '004_classification_cache';
 
 export interface MerchantResearchCacheEntry {
   merchantKey: string;
   research: string;
+  updatedAt: string;
+}
+
+export type ClassificationResponseType = 'existing' | 'unidentified';
+
+export interface ClassificationCacheEntry {
+  fingerprint: string;
+  responseType: ClassificationResponseType;
+  categoryId?: string;
   updatedAt: string;
 }
 
@@ -133,6 +143,7 @@ class OperationalDatabase {
     this.applyMigration(INITIAL_MIGRATION, () => this.createOperationalTables());
     this.applyMigration(PROPOSAL_MIGRATION, () => this.createProposalTables());
     this.applyMigration(MERCHANT_RESEARCH_MIGRATION, () => this.createMerchantResearchCache());
+    this.applyMigration(CLASSIFICATION_CACHE_MIGRATION, () => this.createClassificationCache());
   }
 
   public getAppliedMigrations(): string[] {
@@ -159,6 +170,45 @@ class OperationalDatabase {
       VALUES (?, ?, ?)
       ON CONFLICT(merchant_key) DO UPDATE SET research = excluded.research, updated_at = excluded.updated_at
     `).run(result.merchantKey, result.research, result.updatedAt);
+    return result;
+  }
+
+  public getClassification(fingerprint: string): ClassificationCacheEntry | undefined {
+    const row = this.database.prepare(
+      'SELECT * FROM classification_cache WHERE fingerprint = ?',
+    ).get(fingerprint) as {
+      fingerprint: string;
+      response_type: ClassificationResponseType;
+      category_id: string | null;
+      updated_at: string;
+    } | undefined;
+    return row ? {
+      fingerprint: row.fingerprint,
+      responseType: row.response_type,
+      categoryId: row.category_id ?? undefined,
+      updatedAt: row.updated_at,
+    } : undefined;
+  }
+
+  public saveClassification(
+    fingerprint: string,
+    responseType: ClassificationResponseType,
+    categoryId?: string,
+  ): ClassificationCacheEntry {
+    const result: ClassificationCacheEntry = {
+      fingerprint,
+      responseType,
+      categoryId,
+      updatedAt: new Date().toISOString(),
+    };
+    this.database.prepare(`
+      INSERT INTO classification_cache (fingerprint, response_type, category_id, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(fingerprint) DO UPDATE SET
+        response_type = excluded.response_type,
+        category_id = excluded.category_id,
+        updated_at = excluded.updated_at
+    `).run(result.fingerprint, result.responseType, result.categoryId ?? null, result.updatedAt);
     return result;
   }
 
@@ -448,6 +498,17 @@ class OperationalDatabase {
       CREATE TABLE IF NOT EXISTS merchant_research_cache (
         merchant_key TEXT PRIMARY KEY NOT NULL,
         research TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  private createClassificationCache(): void {
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS classification_cache (
+        fingerprint TEXT PRIMARY KEY NOT NULL,
+        response_type TEXT NOT NULL CHECK (response_type IN ('existing', 'unidentified')),
+        category_id TEXT,
         updated_at TEXT NOT NULL
       );
     `);
