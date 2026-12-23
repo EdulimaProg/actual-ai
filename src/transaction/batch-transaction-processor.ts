@@ -27,6 +27,7 @@ class BatchTransactionProcessor {
     payees: APIPayeeEntity[],
     rules: RuleEntity[],
     categories: (APICategoryEntity | APICategoryGroupEntity)[],
+    historicalCategoryIds: Map<string, string>,
     suggestedCategories: Map<string, {
         name: string;
         groupName: string;
@@ -59,6 +60,7 @@ class BatchTransactionProcessor {
           rules,
           categories,
           suggestedCategories,
+          historicalCategoryIds.get(transaction.id),
         );
       }, Promise.resolve());
 

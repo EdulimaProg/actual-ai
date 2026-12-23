@@ -345,6 +345,37 @@ describe('ActualAiService', () => {
     expect(updatedTransaction.notes).toContain(NOT_GUESSED_TAG);
   });
 
+  it('reuses a consistent historical category without calling the LLM', async () => {
+    const historicalTransaction = GivenActualData.createTransaction(
+      'historical',
+      -100,
+      '',
+      'Compra no débito|MERCADINHO SAO LUIZ #actual-ai',
+      undefined,
+      undefined,
+      undefined,
+      false,
+      GivenActualData.CATEGORY_GROCERIES,
+    );
+    const pendingTransaction = GivenActualData.createTransaction(
+      'pending',
+      -200,
+      '',
+      'Compra no crédito|MERCADINHO SAO LUIZ',
+    );
+    inMemoryApiService.setTransactions([historicalTransaction, pendingTransaction]);
+    mockedLlmService.setError(new Error('The LLM should not be called'));
+    const askSpy = jest.spyOn(mockedLlmService, 'ask');
+
+    sut = new ActualAiService(transactionService, inMemoryApiService);
+    await sut.classify();
+
+    const transactions = await inMemoryApiService.getTransactions();
+    expect(transactions.find((transaction) => transaction.id === 'pending')?.category)
+      .toBe(GivenActualData.CATEGORY_GROCERIES);
+    expect(askSpy).not.toHaveBeenCalled();
+  });
+
   it('assigns the review category without calling the LLM when identification data is absent', async () => {
     const transaction = GivenActualData.createTransaction('1', -4, '', '');
     inMemoryApiService.setTransactions([transaction]);

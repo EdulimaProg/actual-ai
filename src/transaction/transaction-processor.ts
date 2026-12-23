@@ -71,8 +71,22 @@ class TransactionProcessor {
         groupId?: string;
         transactions: TransactionEntity[];
       }>,
+    historicalCategoryId?: string,
   ): Promise<void> {
     try {
+      if (historicalCategoryId) {
+        console.log(`Using consistent historical category: ${historicalCategoryId}`);
+        const response: UnifiedResponse = { type: 'existing', categoryId: historicalCategoryId };
+        const strategy = this.processingStrategies.find((candidate) => (
+          candidate.isSatisfiedBy(response)
+        ));
+        if (!strategy) {
+          throw new Error('No strategy is configured for existing categories');
+        }
+        await strategy.process(transaction, response, categories, suggestedCategories);
+        return;
+      }
+
       if (!this.hasIdentificationData(transaction)) {
         const unidentifiedResponse: UnifiedResponse = { type: 'unidentified' };
         const strategy = this.processingStrategies.find(

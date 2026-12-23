@@ -11,6 +11,7 @@ import BatchTransactionProcessor from './transaction/batch-transaction-processor
 import TransactionFilterer from './transaction/transaction-filterer';
 import { getReviewCategoryIds } from './transaction/review-category-service';
 import PayeeProposalService from './payee-proposal-service';
+import HistoricalCategoryMatcher from './transaction/historical-category-matcher';
 
 class TransactionService implements TransactionServiceI {
   private readonly actualApiService: ActualApiServiceI;
@@ -70,6 +71,17 @@ class TransactionService implements TransactionServiceI {
       getReviewCategoryIds(categoryGroups),
     );
 
+    const historicalCategoryMatcher = new HistoricalCategoryMatcher();
+    const reviewCategoryIds = getReviewCategoryIds(categoryGroups);
+    const historicalCategoryIds = new Map(uncategorizedTransactions.flatMap((transaction) => {
+      const categoryId = historicalCategoryMatcher.findCategoryId(
+        transaction,
+        transactions,
+        reviewCategoryIds,
+      );
+      return categoryId ? [[transaction.id, categoryId]] : [];
+    }));
+
     if (uncategorizedTransactions.length === 0) {
       console.log('No uncategorized transactions to process');
       return;
@@ -90,6 +102,7 @@ class TransactionService implements TransactionServiceI {
       payees,
       rules,
       categories,
+      historicalCategoryIds,
       suggestedCategories,
     );
 
