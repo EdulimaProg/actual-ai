@@ -134,6 +134,9 @@ export default class LlmService implements LlmServiceI {
             temperature: this.temperature,
             tools,
             maxSteps: tools ? 3 : 1,
+            // Retries are owned by RateLimiter. Leaving the SDK default here
+            // multiplies provider calls before RateLimiter sees a 429 response.
+            maxRetries: 0,
             abortSignal: controller.signal,
           });
 

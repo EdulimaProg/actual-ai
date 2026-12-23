@@ -18,6 +18,23 @@ interface TokenBucket {
   resetTimestamp: number;
 }
 
+/**
+ * A daily request quota cannot be recovered within a normal classification run.
+ * Callers must defer remaining work instead of waiting and retrying every item.
+ */
+export class DailyRequestLimitReachedError extends Error {
+  public readonly provider: string;
+
+  public readonly retryAfterMs?: number;
+
+  constructor(provider: string, retryAfterMs?: number) {
+    super(`Rate limit reached for ${provider}: daily request quota is exhausted`);
+    this.name = 'DailyRequestLimitReachedError';
+    this.provider = provider;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
 class RateLimiter {
   private requestCounts = new Map<string, number>();
 
@@ -73,8 +90,13 @@ class RateLimiter {
         if (this.isRateLimitError(error)) {
           this.updateTokenBucketFromError(provider, error);
 
+          const retryAfterMs = this.extractRetryAfterMs(error);
+          if (this.isDailyRequestLimit(error)) {
+            throw new DailyRequestLimitReachedError(provider, retryAfterMs);
+          }
+
           // Get retry delay from error or calculate backoff
-          const retryAfterMs = this.extractRetryAfterMs(error) ?? this.calculateBackoff(
+          const retryDelayMs = retryAfterMs ?? this.calculateBackoff(
             attempt,
             retryParams.baseDelayMs,
             retryParams.maxDelayMs,
@@ -86,8 +108,8 @@ class RateLimiter {
             console.log(`Rate limit details for ${provider}:`, this.getRateLimitDebugInfo(provider, error));
           }
 
-          console.log(`Rate limit hit for ${provider}. Waiting ${retryAfterMs}ms before retry.`);
-          await this.sleep(retryAfterMs);
+          console.log(`Rate limit hit for ${provider}. Waiting ${retryDelayMs}ms before retry.`);
+          await this.sleep(retryDelayMs);
           attempt += 1;
         } else {
           // Not a rate limit error, rethrow
@@ -177,6 +199,12 @@ class RateLimiter {
         || errorMessage.includes('too many requests');
     }
     return false;
+  }
+
+  private isDailyRequestLimit(error: unknown): boolean {
+    return error instanceof Error
+      && (/requests per day\s*\(\s*rpd\s*\)/i.test(error.message)
+        || /\brpd\b/i.test(error.message));
   }
 
   private extractRetryAfterMs(error: unknown): number | undefined {

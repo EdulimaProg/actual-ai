@@ -4,6 +4,7 @@ import {
 import { formatError } from './utils/error-utils';
 import { isFeatureEnabled } from './config';
 import ManagedTagService from './transaction/managed-tag-service';
+import { DailyRequestLimitReachedError } from './utils/rate-limiter';
 
 class ActualAiService implements ActualAiServiceI {
   private readonly transactionService: TransactionServiceI;
@@ -49,7 +50,15 @@ class ActualAiService implements ActualAiServiceI {
       try {
         await this.transactionService.processTransactions();
       } catch (error) {
-        if (this.isRateLimitError(error)) {
+        if (error instanceof DailyRequestLimitReachedError) {
+          const resumeAt = error.retryAfterMs === undefined
+            ? 'horário informado pelo provedor'
+            : new Date(Date.now() + error.retryAfterMs).toISOString();
+          console.error(
+            `Daily request quota for ${error.provider} is exhausted. `
+            + `Remaining transactions were deferred. Retry after: ${resumeAt}.`,
+          );
+        } else if (this.isRateLimitError(error)) {
           console.error('Rate limit reached during transaction processing. Consider:');
           console.error('1. Adjusting rate limits in provider-limits.ts');
           console.error('2. Switching to a provider with higher limits');

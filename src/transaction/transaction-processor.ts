@@ -12,6 +12,7 @@ import { isFeatureEnabled } from '../config';
 import { transformRulesToDescriptions } from '../utils/rule-utils';
 import TagService from './tag-service';
 import MerchantResearchService from './merchant-research-service';
+import { DailyRequestLimitReachedError } from '../utils/rate-limiter';
 
 /**
  * A rule reply counts only when it names a rule from the prompt, and then that
@@ -138,6 +139,9 @@ class TransactionProcessor {
         this.tagService.addNotGuessedTag(transaction.notes ?? ''),
       );
     } catch (error) {
+      if (error instanceof DailyRequestLimitReachedError) {
+        throw error;
+      }
       console.error(`Error processing transaction ${transaction.id}:`, error);
     }
   }

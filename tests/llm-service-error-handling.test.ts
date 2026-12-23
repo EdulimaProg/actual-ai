@@ -64,4 +64,28 @@ describe('LlmService error handling', () => {
 
     await expect(svc.ask('prompt')).rejects.toThrow('Could not find category in LLM response: not json');
   });
+
+  test('disables SDK retries so the application has one retry policy', async () => {
+    const generateText = jest.fn().mockResolvedValue({
+      text: '{"type":"unidentified"}',
+    });
+    jest.doMock('ai', () => ({ generateText }));
+
+    const LlmService = (await import('../src/llm-service')).default;
+    const llmModelFactory: LlmModelFactoryI = {
+      create: () => ({}) as LanguageModel,
+      getProvider: () => 'groq',
+      getModelProvider: () => 'groq',
+    };
+    const rateLimiter = new RateLimiter();
+    rateLimiter.executeWithRateLimiting = async <T>(
+      _provider: string,
+      op: () => Promise<T>,
+    ): Promise<T> => op();
+
+    const svc = new LlmService(llmModelFactory, rateLimiter, true, undefined);
+    await svc.ask('prompt');
+
+    expect(generateText).toHaveBeenCalledWith(expect.objectContaining({ maxRetries: 0 }));
+  });
 });

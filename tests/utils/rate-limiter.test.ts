@@ -1,4 +1,4 @@
-import RateLimiter from '../../src/utils/rate-limiter';
+import RateLimiter, { DailyRequestLimitReachedError } from '../../src/utils/rate-limiter';
 
 describe('RateLimiter', () => {
   let rateLimiter: RateLimiter;
@@ -168,6 +168,26 @@ describe('RateLimiter', () => {
         .rejects.toThrow('regular error');
 
       expect(operation).toHaveBeenCalledTimes(1);
+    });
+
+    it('should defer a requests-per-day limit without retrying the same transaction', async () => {
+      const dailyLimitError = new Error(
+        'Rate limit reached on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s.',
+      );
+      Object.assign(dailyLimitError, { statusCode: 429 });
+      const operation = jest.fn().mockRejectedValue(dailyLimitError);
+
+      await expect(rateLimiter.executeWithRateLimiting('groq', operation)).rejects.toEqual(
+        expect.objectContaining({
+          name: 'DailyRequestLimitReachedError',
+          provider: 'groq',
+          retryAfterMs: 864000,
+        }),
+      );
+
+      expect(operation).toHaveBeenCalledTimes(1);
+      expect(rateLimiter).toBeDefined();
+      expect(DailyRequestLimitReachedError).toBeDefined();
     });
 
     it('should apply exponential backoff with jitter', async () => {
