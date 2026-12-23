@@ -11,6 +11,7 @@ import {
   budgetId,
   dataDir,
   e2ePassword,
+  fallbackLlmProvider,
   getEnabledTools,
   googleApiKey,
   googleBaseURL,
@@ -81,6 +82,7 @@ import ManagedTagService from './transaction/managed-tag-service';
 import MerchantResearchService from './transaction/merchant-research-service';
 import ClassificationCache from './transaction/classification-cache';
 import BatchPromptGenerator from './batch-prompt-generator';
+import FallbackLlmService from './fallback-llm-service';
 
 export function createOperationalDatabase(): OperationalDatabase | undefined {
   if (!operationalDbPath) {
@@ -104,8 +106,9 @@ const toolService = createToolService();
 
 const isDryRun = isFeatureEnabled('dryRun');
 
-const llmModelFactory = new LlmModelFactory(
-  llmProvider,
+function createLlmModelFactory(provider: string): LlmModelFactory {
+  return new LlmModelFactory(
+    provider,
   openaiApiKey,
   openaiModel,
   openaiBaseURL,
@@ -134,8 +137,11 @@ const llmModelFactory = new LlmModelFactory(
   ollamaBaseURL,
   groqApiKey,
   groqModel,
-  groqBaseURL,
-);
+    groqBaseURL,
+  );
+}
+
+const llmModelFactory = createLlmModelFactory(llmProvider);
 
 const actualApiService = new ActualApiService(
   actualApiClient,
@@ -153,7 +159,7 @@ const promptGenerator = new PromptGenerator(
   promptTemplate,
 );
 
-const llmService = new LlmService(
+const primaryLlmService = new LlmService(
   llmModelFactory,
   new RateLimiter(true),
   isFeatureEnabled('disableRateLimiter'),
@@ -168,6 +174,26 @@ const llmService = new LlmService(
     tokensPerMinuteOverride,
   },
 );
+const fallbackLlmService = fallbackLlmProvider && fallbackLlmProvider !== llmProvider
+  ? new LlmService(
+    createLlmModelFactory(fallbackLlmProvider),
+    new RateLimiter(true),
+    isFeatureEnabled('disableRateLimiter'),
+    toolService,
+    {
+      timeoutMs: llmTimeoutMs,
+      openrouterEnableToolCalling,
+      requestyEnableToolCalling,
+      uberllmEnableToolCalling,
+      temperature: llmTemperature,
+      requestsPerMinuteOverride,
+      tokensPerMinuteOverride,
+    },
+  )
+  : undefined;
+const llmService = fallbackLlmService
+  ? new FallbackLlmService(primaryLlmService, fallbackLlmService, fallbackLlmProvider as string)
+  : primaryLlmService;
 
 const tagService = new TagService(notGuessedTag, guessedTag);
 

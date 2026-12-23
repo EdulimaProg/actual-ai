@@ -15,6 +15,7 @@ export const e2ePassword = process.env.ACTUAL_E2E_PASSWORD ?? '';
 export const cronSchedule = process.env.CLASSIFICATION_SCHEDULE_CRON ?? '';
 export const openrouterApiKey = process.env.OPENROUTER_API_KEY ?? '';
 export const llmProvider = process.env.LLM_PROVIDER ?? (openrouterApiKey ? 'openrouter' : 'openai');
+export const fallbackLlmProvider = process.env.LLM_FALLBACK_PROVIDER?.trim() || undefined;
 export const openaiBaseURL = process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1';
 export const openaiApiKey = process.env.OPENAI_API_KEY ?? '';
 export const openaiModel = process.env.OPENAI_MODEL ?? 'gpt-4.1-mini';
