@@ -69,4 +69,30 @@ describe('ProposalExecutor', () => {
       .rejects.toThrow('Automation categorization is disabled');
     expect(database.getProposal(approved.id)?.status).toBe('APPROVED');
   });
+
+  it('applies a revalidated proposal and records the final state', async () => {
+    const proposal = createApprovedCategorizationProposal();
+    const apply = jest.fn().mockResolvedValue(undefined);
+
+    const result = await executor.execute(proposal.id, () => Promise.resolve(true), apply);
+
+    expect(apply).toHaveBeenCalledWith(expect.objectContaining({ status: 'EXECUTING' }));
+    expect(result.status).toBe('APPLIED');
+    expect(database.getProposalEvents(proposal.id).map((event) => event.toStatus)).toEqual([
+      'PENDING', 'APPROVED', 'EXECUTING', 'APPLIED',
+    ]);
+  });
+
+  it('records a failed application without applying it again', async () => {
+    const proposal = createApprovedCategorizationProposal();
+
+    const result = await executor.execute(
+      proposal.id,
+      () => Promise.resolve(true),
+      () => Promise.reject(new Error('Actual API unavailable')),
+    );
+
+    expect(result.status).toBe('FAILED');
+    expect(database.getProposal(proposal.id)?.status).toBe('FAILED');
+  });
 });

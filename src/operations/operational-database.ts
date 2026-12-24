@@ -592,6 +592,17 @@ class OperationalDatabase {
     return row ? this.toProposal(row) : undefined;
   }
 
+  public listProposals(status?: ProposalStatus): Proposal[] {
+    const rows = status === undefined
+      ? this.database.prepare(
+        'SELECT * FROM proposals ORDER BY created_at DESC, rowid DESC',
+      ).all()
+      : this.database.prepare(
+        'SELECT * FROM proposals WHERE status = ? ORDER BY created_at DESC, rowid DESC',
+      ).all(status);
+    return rows.map((row) => this.toProposal(row as ProposalRow));
+  }
+
   public findActiveProposal(
     automationType: string,
     resourceType: string,

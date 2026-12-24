@@ -76,4 +76,32 @@ describe('proposal persistence', () => {
     expect(() => database.transitionProposal(proposal.id, 'EXECUTING', 'SYSTEM', 'Retry'))
       .toThrow('Invalid proposal transition from APPLIED to EXECUTING');
   });
+
+  it('lists proposals by status with the most recently created first', () => {
+    const pending = database.createProposal({
+      automationType: 'payee_normalization',
+      resourceType: 'payee_equivalence',
+      resourceId: 'one',
+      snapshot: {},
+      proposedChange: {},
+      reason: 'First proposal',
+    });
+    const approved = database.createProposal({
+      automationType: 'payee_normalization',
+      resourceType: 'payee_equivalence',
+      resourceId: 'two',
+      snapshot: {},
+      proposedChange: {},
+      reason: 'Second proposal',
+    });
+    database.transitionProposal(approved.id, 'APPROVED', 'ADMIN', 'Reviewed');
+
+    expect(database.listProposals('PENDING')).toEqual([
+      expect.objectContaining({ id: pending.id, status: 'PENDING' }),
+    ]);
+    expect(database.listProposals()).toEqual([
+      expect.objectContaining({ id: approved.id }),
+      expect.objectContaining({ id: pending.id }),
+    ]);
+  });
 });
