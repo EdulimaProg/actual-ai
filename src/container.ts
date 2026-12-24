@@ -102,6 +102,10 @@ export function createToolService(): ToolService | undefined {
   return getEnabledTools().length > 0 ? new ToolService(valueSerpApiKey) : undefined;
 }
 
+export function shouldCreateMerchantResearchService(): boolean {
+  return getEnabledTools().includes('webSearch');
+}
+
 const toolService = createToolService();
 
 const isDryRun = isFeatureEnabled('dryRun');
@@ -215,7 +219,7 @@ const unidentifiedCategoryStrategy = new UnidentifiedCategoryStrategy(
   new ReviewCategoryService(actualApiService),
   tagService,
 );
-const merchantResearchService = operationalDatabase
+const merchantResearchService = operationalDatabase && shouldCreateMerchantResearchService()
   ? new MerchantResearchService(operationalDatabase, llmService)
   : undefined;
 const classificationCache = operationalDatabase

@@ -31,6 +31,15 @@ describe('container tool service wiring', () => {
     const mod = await import('../src/container');
 
     expect(mod.createToolService()).toBeUndefined();
+    expect(mod.shouldCreateMerchantResearchService()).toBe(false);
+  });
+
+  test('enables merchant research only when web search is enabled', async () => {
+    process.env.FEATURES = '["webSearch"]';
+
+    const mod = await import('../src/container');
+
+    expect(mod.shouldCreateMerchantResearchService()).toBe(true);
   });
 
   test('opens the operational database only when explicitly configured', async () => {
