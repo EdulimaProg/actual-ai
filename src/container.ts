@@ -25,6 +25,7 @@ import {
   llmTimeoutMs,
   llmTemperature,
   llmBatchSize,
+  llmBatchMaxPromptTokens,
   notGuessedTag,
   ollamaBaseURL,
   ollamaModel,
@@ -165,7 +166,7 @@ const promptGenerator = new PromptGenerator(
 
 const primaryLlmService = new LlmService(
   llmModelFactory,
-  new RateLimiter(true),
+  new RateLimiter(true, operationalDatabase),
   isFeatureEnabled('disableRateLimiter'),
   toolService,
   {
@@ -181,7 +182,7 @@ const primaryLlmService = new LlmService(
 const fallbackLlmService = fallbackLlmProvider && fallbackLlmProvider !== llmProvider
   ? new LlmService(
     createLlmModelFactory(fallbackLlmProvider),
-    new RateLimiter(true),
+    new RateLimiter(true, operationalDatabase),
     isFeatureEnabled('disableRateLimiter'),
     toolService,
     {
@@ -236,6 +237,7 @@ const transactionProcessor = new TransactionProcessor(
   classificationCache,
   new BatchPromptGenerator(),
   llmBatchSize,
+  llmBatchMaxPromptTokens,
 );
 
 const batchTransactionProcessor = new BatchTransactionProcessor(

@@ -73,6 +73,24 @@ describe('RateLimiter', () => {
   });
 
   describe('executeWithRateLimiting', () => {
+    it('defers a provider whose exhausted daily quota was persisted', async () => {
+      const quotaStore = {
+        getProviderDailyQuota: jest.fn().mockReturnValue({
+          provider: 'groq',
+          requestsRemaining: 0,
+          resetAt: new Date(Date.now() + 60_000),
+        }),
+        saveProviderDailyQuota: jest.fn(),
+      };
+      const persistedLimiter = new RateLimiter(false, quotaStore);
+      const operation = jest.fn().mockResolvedValue('success');
+
+      await expect(persistedLimiter.executeWithRateLimiting('groq', operation)).rejects.toEqual(
+        expect.objectContaining({ name: 'DailyRequestLimitReachedError', provider: 'groq' }),
+      );
+      expect(operation).not.toHaveBeenCalled();
+    });
+
     it('should execute the operation successfully', async () => {
       const operation = jest.fn().mockResolvedValue('success');
       const result = await rateLimiter.executeWithRateLimiting('test-provider', operation);
@@ -225,6 +243,50 @@ describe('RateLimiter', () => {
       );
 
       expect(operation).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the requests reset header instead of a short token Retry-After for RPD', async () => {
+      const dailyLimitError = new Error('Too many requests');
+      Object.assign(dailyLimitError, {
+        statusCode: 429,
+        responseHeaders: {
+          'x-ratelimit-remaining-requests': '0',
+          'x-ratelimit-reset-requests': '23m31s',
+          'retry-after': '12',
+        },
+      });
+
+      await expect(rateLimiter.executeWithRateLimiting(
+        'groq',
+        jest.fn().mockRejectedValue(dailyLimitError),
+      )).rejects.toEqual(expect.objectContaining({ retryAfterMs: 1_411_000 }));
+    });
+
+    it('persists the Groq daily quota reported in response headers', async () => {
+      const quotaStore = {
+        getProviderDailyQuota: jest.fn().mockReturnValue(undefined),
+        saveProviderDailyQuota: jest.fn(),
+      };
+      const persistedLimiter = new RateLimiter(false, quotaStore);
+      const dailyLimitError = new Error('Too many requests');
+      Object.assign(dailyLimitError, {
+        statusCode: 429,
+        responseHeaders: {
+          'x-ratelimit-remaining-requests': '0',
+          'x-ratelimit-reset-requests': '14m24s',
+        },
+      });
+
+      await expect(persistedLimiter.executeWithRateLimiting(
+        'groq',
+        jest.fn().mockRejectedValue(dailyLimitError),
+      )).rejects.toBeInstanceOf(DailyRequestLimitReachedError);
+
+      expect(quotaStore.saveProviderDailyQuota).toHaveBeenCalledWith(
+        'groq',
+        0,
+        expect.any(Date),
+      );
     });
 
     it('should apply exponential backoff with jitter', async () => {

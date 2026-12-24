@@ -102,6 +102,7 @@ const INITIAL_MIGRATION = '001_initial_operational_schema';
 const PROPOSAL_MIGRATION = '002_proposals_and_audit';
 const MERCHANT_RESEARCH_MIGRATION = '003_merchant_research_cache';
 const CLASSIFICATION_CACHE_MIGRATION = '004_classification_cache';
+const PROVIDER_RATE_LIMITS_MIGRATION = '005_provider_rate_limits';
 
 export interface MerchantResearchCacheEntry {
   merchantKey: string;
@@ -116,6 +117,12 @@ export interface ClassificationCacheEntry {
   responseType: ClassificationResponseType;
   categoryId?: string;
   updatedAt: string;
+}
+
+export interface ProviderDailyQuota {
+  provider: string;
+  requestsRemaining: number;
+  resetAt: Date;
 }
 
 const allowedProposalTransitions: Record<ProposalStatus, ProposalStatus[]> = {
@@ -144,6 +151,7 @@ class OperationalDatabase {
     this.applyMigration(PROPOSAL_MIGRATION, () => this.createProposalTables());
     this.applyMigration(MERCHANT_RESEARCH_MIGRATION, () => this.createMerchantResearchCache());
     this.applyMigration(CLASSIFICATION_CACHE_MIGRATION, () => this.createClassificationCache());
+    this.applyMigration(PROVIDER_RATE_LIMITS_MIGRATION, () => this.createProviderRateLimits());
   }
 
   public getAppliedMigrations(): string[] {
@@ -210,6 +218,38 @@ class OperationalDatabase {
         updated_at = excluded.updated_at
     `).run(result.fingerprint, result.responseType, result.categoryId ?? null, result.updatedAt);
     return result;
+  }
+
+  public getProviderDailyQuota(provider: string): ProviderDailyQuota | undefined {
+    const row = this.database.prepare(
+      'SELECT provider, requests_remaining, reset_at FROM provider_rate_limits WHERE provider = ?',
+    ).get(provider) as {
+      provider: string;
+      requests_remaining: number;
+      reset_at: string;
+    } | undefined;
+    return row ? {
+      provider: row.provider,
+      requestsRemaining: row.requests_remaining,
+      resetAt: new Date(row.reset_at),
+    } : undefined;
+  }
+
+  public saveProviderDailyQuota(
+    provider: string,
+    requestsRemaining: number,
+    resetAt: Date,
+  ): ProviderDailyQuota {
+    const updatedAt = new Date().toISOString();
+    this.database.prepare(`
+      INSERT INTO provider_rate_limits (provider, requests_remaining, reset_at, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(provider) DO UPDATE SET
+        requests_remaining = excluded.requests_remaining,
+        reset_at = excluded.reset_at,
+        updated_at = excluded.updated_at
+    `).run(provider, requestsRemaining, resetAt.toISOString(), updatedAt);
+    return { provider, requestsRemaining, resetAt };
   }
 
   public startOperation(input: StartOperationInput): OperationalOperation {
@@ -509,6 +549,17 @@ class OperationalDatabase {
         fingerprint TEXT PRIMARY KEY NOT NULL,
         response_type TEXT NOT NULL CHECK (response_type IN ('existing', 'unidentified')),
         category_id TEXT,
+        updated_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  private createProviderRateLimits(): void {
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS provider_rate_limits (
+        provider TEXT PRIMARY KEY NOT NULL,
+        requests_remaining INTEGER NOT NULL CHECK (requests_remaining >= 0),
+        reset_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
     `);

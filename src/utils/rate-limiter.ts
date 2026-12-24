@@ -18,6 +18,17 @@ interface TokenBucket {
   resetTimestamp: number;
 }
 
+export interface ProviderDailyQuota {
+  provider: string;
+  requestsRemaining: number;
+  resetAt: Date;
+}
+
+export interface ProviderDailyQuotaStore {
+  getProviderDailyQuota(provider: string): ProviderDailyQuota | undefined;
+  saveProviderDailyQuota(provider: string, requestsRemaining: number, resetAt: Date): unknown;
+}
+
 /**
  * A daily request quota cannot be recovered within a normal classification run.
  * Callers must defer remaining work instead of waiting and retrying every item.
@@ -46,8 +57,11 @@ class RateLimiter {
 
   private debugMode = false;
 
-  constructor(debug = false) {
+  private readonly dailyQuotaStore?: ProviderDailyQuotaStore;
+
+  constructor(debug = false, dailyQuotaStore?: ProviderDailyQuotaStore) {
     this.debugMode = debug;
+    this.dailyQuotaStore = dailyQuotaStore;
   }
 
   public setProviderLimit(provider: string, limit: number): void {
@@ -72,6 +86,14 @@ class RateLimiter {
     retryParams: RetryParams | undefined = undefined,
     estimatedTokens = 0,
   ): Promise<T> {
+    const persistedQuota = this.dailyQuotaStore?.getProviderDailyQuota(provider);
+    if (persistedQuota?.requestsRemaining === 0 && persistedQuota.resetAt.getTime() > Date.now()) {
+      throw new DailyRequestLimitReachedError(
+        provider,
+        persistedQuota.resetAt.getTime() - Date.now(),
+      );
+    }
+
     const effectiveRetryParams = retryParams ?? {
       maxRetries: 5,
       baseDelayMs: 1000,
@@ -101,8 +123,12 @@ class RateLimiter {
         if (this.isRateLimitError(error)) {
           this.updateTokenBucketFromError(provider, error);
 
-          const retryAfterMs = this.extractRetryAfterMs(error);
-          if (this.isDailyRequestLimit(error)) {
+          const dailyRequestLimit = this.isDailyRequestLimit(error);
+          const retryAfterMs = dailyRequestLimit
+            ? this.extractDailyRequestRetryAfterMs(error)
+            : this.extractRetryAfterMs(error);
+          this.persistDailyRequestQuota(provider, error, retryAfterMs);
+          if (dailyRequestLimit) {
             throw new DailyRequestLimitReachedError(provider, retryAfterMs);
           }
 
@@ -229,6 +255,36 @@ class RateLimiter {
     return false;
   }
 
+  private persistDailyRequestQuota(
+    provider: string,
+    error: unknown,
+    retryAfterMs?: number,
+  ): void {
+    if (!(error instanceof Error) || !this.dailyQuotaStore) return;
+
+    const remainingRaw = this.getResponseHeader(error, 'x-ratelimit-remaining-requests');
+    const resetRaw = this.getResponseHeader(error, 'x-ratelimit-reset-requests');
+    const remaining = remainingRaw === undefined ? undefined : Number(remainingRaw);
+    const resetMs = resetRaw === undefined ? retryAfterMs : this.parseDurationMs(resetRaw);
+
+    if (remaining !== undefined && Number.isInteger(remaining) && remaining >= 0 && resetMs !== undefined) {
+      this.dailyQuotaStore.saveProviderDailyQuota(
+        provider,
+        remaining,
+        new Date(Date.now() + resetMs),
+      );
+      return;
+    }
+
+    if (this.isDailyRequestLimit(error) && retryAfterMs !== undefined) {
+      this.dailyQuotaStore.saveProviderDailyQuota(
+        provider,
+        0,
+        new Date(Date.now() + retryAfterMs),
+      );
+    }
+  }
+
   private isDailyRequestLimit(error: unknown): boolean {
     if (!(error instanceof Error)) return false;
 
@@ -261,6 +317,16 @@ class RateLimiter {
       }
     }
     return undefined;
+  }
+
+  private extractDailyRequestRetryAfterMs(error: unknown): number | undefined {
+    if (!(error instanceof Error)) return undefined;
+
+    const resetRequests = this.getResponseHeader(error, 'x-ratelimit-reset-requests');
+    const resetRequestsMs = resetRequests === undefined
+      ? undefined
+      : this.parseDurationMs(resetRequests);
+    return resetRequestsMs ?? this.extractRetryAfterMs(error);
   }
 
   private getResponseHeader(error: Error, name: string): string | undefined {

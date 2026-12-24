@@ -7,6 +7,7 @@ import {
   APICategoryEntity, APICategoryGroupEntity,
 } from '../types';
 import TransactionProcessor from './transaction-processor';
+import type { ClassificationProcessingStats } from './transaction-processor';
 
 class BatchTransactionProcessor {
   private readonly transactionProcessor: TransactionProcessor;
@@ -36,6 +37,7 @@ class BatchTransactionProcessor {
         transactions: TransactionEntity[];
       }>,
   ): Promise<void> {
+    this.transactionProcessor.resetStats();
     for (
       let batchStart = 0;
       batchStart < uncategorizedTransactions.length;
@@ -64,6 +66,10 @@ class BatchTransactionProcessor {
         });
       }
     }
+  }
+
+  public getStats(): ClassificationProcessingStats {
+    return this.transactionProcessor.getStats();
   }
 }
 

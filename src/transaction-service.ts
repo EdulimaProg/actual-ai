@@ -96,15 +96,28 @@ class TransactionService implements TransactionServiceI {
       transactions: TransactionEntity[];
     }>();
 
-    await this.transactionProcessor.process(
-      uncategorizedTransactions,
-      categoryGroups,
-      payees,
-      rules,
-      categories,
-      historicalCategoryIds,
-      suggestedCategories,
-    );
+    try {
+      await this.transactionProcessor.process(
+        uncategorizedTransactions,
+        categoryGroups,
+        payees,
+        rules,
+        categories,
+        historicalCategoryIds,
+        suggestedCategories,
+      );
+    } finally {
+      const stats = this.transactionProcessor.getStats();
+      console.log(
+        'Classification summary: '
+        + `candidates=${uncategorizedTransactions.length}, `
+        + `historical=${stats.historicalMatches}, `
+        + `cache=${stats.cachedClassifications}, `
+        + `missing-identification=${stats.missingIdentification}, `
+        + `ai-batches=${stats.aiBatchRequests}/${stats.aiBatchTransactions}, `
+        + `ai-individual=${stats.aiIndividualRequests}`,
+      );
+    }
 
     // Create new categories if not in dry run mode
     if (isFeatureEnabled('suggestNewCategories') && suggestedCategories.size > 0) {

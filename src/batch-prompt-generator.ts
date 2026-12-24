@@ -4,6 +4,10 @@ import { transformRulesToDescriptions } from './utils/rule-utils';
 import { APICategoryGroupEntity } from './types';
 
 class BatchPromptGenerator {
+  public estimateTokens(prompt: string, responseCount: number): number {
+    return Math.ceil(prompt.length / 4) + (256 * Math.max(responseCount, 1));
+  }
+
   public generate(
     categoryGroups: APICategoryGroupEntity[],
     transactions: TransactionEntity[],

@@ -76,6 +76,13 @@ const parsedLlmBatchSize = Number.parseInt(process.env.LLM_BATCH_SIZE ?? '', 10)
 export const llmBatchSize = Number.isFinite(parsedLlmBatchSize)
   ? Math.min(Math.max(parsedLlmBatchSize, 1), 10)
   : 3;
+const parsedLlmBatchMaxPromptTokens = Number.parseInt(
+  process.env.LLM_BATCH_MAX_PROMPT_TOKENS ?? '',
+  10,
+);
+export const llmBatchMaxPromptTokens = Number.isFinite(parsedLlmBatchMaxPromptTokens)
+  ? Math.min(Math.max(parsedLlmBatchMaxPromptTokens, 512), 60_000)
+  : 3_500;
 export interface FeatureFlag {
   enabled: boolean;
   defaultValue: boolean;

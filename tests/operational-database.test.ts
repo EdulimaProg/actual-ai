@@ -31,6 +31,7 @@ describe('OperationalDatabase', () => {
       '002_proposals_and_audit',
       '003_merchant_research_cache',
       '004_classification_cache',
+      '005_provider_rate_limits',
     ]);
   });
 
@@ -46,6 +47,19 @@ describe('OperationalDatabase', () => {
         categoryId: 'pharmacy',
       }),
     );
+  });
+
+  it('persists provider daily quota state across application restarts', () => {
+    database.migrate();
+    const resetAt = new Date('2026-12-25T00:00:00.000Z');
+
+    database.saveProviderDailyQuota('groq', 0, resetAt);
+
+    expect(database.getProviderDailyQuota('groq')).toEqual({
+      provider: 'groq',
+      requestsRemaining: 0,
+      resetAt,
+    });
   });
 
   it('returns the existing operation for a repeated idempotency key', () => {

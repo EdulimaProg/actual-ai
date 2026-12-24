@@ -60,4 +60,14 @@ describe('config feature env parsing', () => {
     const config = await import('../src/config');
     expect(config.uberllmEnableToolCalling).toBe(true);
   });
+
+  test('limits the token budget of each LLM batch', async () => {
+    process.env = {
+      ...ORIGINAL_ENV,
+      LLM_BATCH_MAX_PROMPT_TOKENS: '2400',
+    };
+
+    const config = await import('../src/config');
+    expect(config.llmBatchMaxPromptTokens).toBe(2400);
+  });
 });

@@ -16,6 +16,15 @@ import { DailyRequestLimitReachedError } from '../utils/rate-limiter';
 import ClassificationCache from './classification-cache';
 import BatchPromptGenerator from '../batch-prompt-generator';
 
+export interface ClassificationProcessingStats {
+  historicalMatches: number;
+  cachedClassifications: number;
+  missingIdentification: number;
+  aiIndividualRequests: number;
+  aiBatchRequests: number;
+  aiBatchTransactions: number;
+}
+
 /**
  * A rule reply counts only when it names a rule from the prompt, and then that
  * rule's own category is used. A reply naming any other rule is handled as an
@@ -56,6 +65,10 @@ class TransactionProcessor {
 
   private readonly llmBatchSize: number;
 
+  private readonly llmBatchMaxPromptTokens: number;
+
+  private stats: ClassificationProcessingStats = this.createEmptyStats();
+
   constructor(
     actualApiClient: ActualApiServiceI,
     llmService: LlmServiceI,
@@ -66,6 +79,7 @@ class TransactionProcessor {
     classificationCache?: ClassificationCache,
     batchPromptGenerator?: BatchPromptGenerator,
     llmBatchSize = 3,
+    llmBatchMaxPromptTokens = 3_500,
   ) {
     this.actualApiService = actualApiClient;
     this.llmService = llmService;
@@ -76,6 +90,15 @@ class TransactionProcessor {
     this.classificationCache = classificationCache;
     this.batchPromptGenerator = batchPromptGenerator;
     this.llmBatchSize = llmBatchSize;
+    this.llmBatchMaxPromptTokens = llmBatchMaxPromptTokens;
+  }
+
+  public resetStats(): void {
+    this.stats = this.createEmptyStats();
+  }
+
+  public getStats(): ClassificationProcessingStats {
+    return { ...this.stats };
   }
 
   public async process(
@@ -95,6 +118,7 @@ class TransactionProcessor {
   ): Promise<void> {
     try {
       if (historicalCategoryId) {
+        this.stats.historicalMatches += 1;
         console.log(`Using consistent historical category: ${historicalCategoryId}`);
         const response: UnifiedResponse = { type: 'existing', categoryId: historicalCategoryId };
         const strategy = this.processingStrategies.find((candidate) => (
@@ -108,6 +132,7 @@ class TransactionProcessor {
       }
 
       if (!this.hasIdentificationData(transaction)) {
+        this.stats.missingIdentification += 1;
         const unidentifiedResponse: UnifiedResponse = { type: 'unidentified' };
         const strategy = this.processingStrategies.find(
           (candidate) => candidate.isSatisfiedBy(unidentifiedResponse),
@@ -121,6 +146,7 @@ class TransactionProcessor {
 
       const cachedResponse = this.classificationCache?.get(transaction);
       if (cachedResponse && this.isUsableCachedResponse(cachedResponse, categories)) {
+        this.stats.cachedClassifications += 1;
         console.log(`Using cached classification for transaction ${transaction.id}`);
         const strategy = this.processingStrategies.find((candidate) => (
           candidate.isSatisfiedBy(cachedResponse)
@@ -141,6 +167,7 @@ class TransactionProcessor {
         merchantResearch,
       );
 
+      this.stats.aiIndividualRequests += 1;
       await this.applyResponse(
         transaction,
         resolveRuleReply(await this.llmService.ask(prompt), rules),
@@ -216,8 +243,18 @@ class TransactionProcessor {
       return;
     }
 
-    for (let start = 0; start < candidates.length; start += this.llmBatchSize) {
-      const chunk = candidates.slice(start, start + this.llmBatchSize);
+    for (let start = 0; start < candidates.length;) {
+      let chunk = candidates.slice(start, start + this.llmBatchSize);
+      let prompt = this.batchPromptGenerator.generate(categoryGroups, chunk, payees, rules);
+
+      while (
+        chunk.length > 1
+        && this.batchPromptGenerator.estimateTokens(prompt, chunk.length) > this.llmBatchMaxPromptTokens
+      ) {
+        chunk = chunk.slice(0, -1);
+        prompt = this.batchPromptGenerator.generate(categoryGroups, chunk, payees, rules);
+      }
+
       if (chunk.length === 1) {
         await this.processSequentially(
           chunk,
@@ -228,12 +265,15 @@ class TransactionProcessor {
           historicalCategoryIds,
           suggestedCategories,
         );
+        start += chunk.length;
         continue;
       }
 
       console.log(`Making one LLM batch request for ${chunk.length} transactions`);
+      this.stats.aiBatchRequests += 1;
+      this.stats.aiBatchTransactions += chunk.length;
       const responses = await this.llmService.askBatch(
-        this.batchPromptGenerator.generate(categoryGroups, chunk, payees, rules),
+        prompt,
         new Set(chunk.map((transaction) => transaction.id)),
       );
 
@@ -259,6 +299,7 @@ class TransactionProcessor {
           );
         }
       }
+      start += chunk.length;
     }
   }
 
@@ -338,6 +379,17 @@ class TransactionProcessor {
       || (response.type === 'existing'
         && response.categoryId !== undefined
         && categories.some((category) => category.id === response.categoryId));
+  }
+
+  private createEmptyStats(): ClassificationProcessingStats {
+    return {
+      historicalMatches: 0,
+      cachedClassifications: 0,
+      missingIdentification: 0,
+      aiIndividualRequests: 0,
+      aiBatchRequests: 0,
+      aiBatchTransactions: 0,
+    };
   }
 }
 
