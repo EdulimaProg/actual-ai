@@ -54,6 +54,14 @@ class RateLimiter {
     this.maxRequestsPerMinute.set(provider, limit);
   }
 
+  public setProviderTokenLimit(provider: string, limit: number): void {
+    this.tokenBuckets.set(provider, {
+      limit,
+      remaining: limit,
+      resetTimestamp: Date.now() + 60_000,
+    });
+  }
+
   public enableDebug(): void {
     this.debugMode = true;
   }
@@ -61,27 +69,30 @@ class RateLimiter {
   public async executeWithRateLimiting<T>(
     provider: string,
     operation: () => Promise<T>,
-    retryParams: RetryParams = {
+    retryParams: RetryParams | undefined = undefined,
+    estimatedTokens = 0,
+  ): Promise<T> {
+    const effectiveRetryParams = retryParams ?? {
       maxRetries: 5,
       baseDelayMs: 1000,
       maxDelayMs: 60000,
       jitter: true,
-    },
-  ): Promise<T> {
+    };
     let attempt = 0;
     let lastError: Error | null = null;
 
-    while (attempt <= retryParams.maxRetries) {
+    while (attempt <= effectiveRetryParams.maxRetries) {
       try {
         if (attempt > 0) {
-          console.log(`Retry attempt ${attempt}/${retryParams.maxRetries} for ${provider}...`);
+          console.log(`Retry attempt ${attempt}/${effectiveRetryParams.maxRetries} for ${provider}...`);
         }
 
         // Wait before proceeding if we need to
-        await this.waitIfNeeded(provider);
+        await this.waitIfNeeded(provider, estimatedTokens);
 
         // Track this request
         this.trackRequest(provider);
+        this.consumeEstimatedTokens(provider, estimatedTokens);
 
         return await operation();
       } catch (error) {
@@ -98,9 +109,9 @@ class RateLimiter {
           // Get retry delay from error or calculate backoff
           const retryDelayMs = retryAfterMs ?? this.calculateBackoff(
             attempt,
-            retryParams.baseDelayMs,
-            retryParams.maxDelayMs,
-            retryParams.jitter,
+            effectiveRetryParams.baseDelayMs,
+            effectiveRetryParams.maxDelayMs,
+            effectiveRetryParams.jitter,
           );
 
           // Add additional details in debug mode
@@ -119,7 +130,7 @@ class RateLimiter {
     }
 
     // If we've exhausted all retries
-    throw new Error(`Rate limit retries exceeded (${retryParams.maxRetries}). Last error: ${lastError?.message}`);
+    throw new Error(`Rate limit retries exceeded (${effectiveRetryParams.maxRetries}). Last error: ${lastError?.message}`);
   }
 
   private getRateLimitDebugInfo(provider: string, error: unknown): object {
@@ -149,6 +160,23 @@ class RateLimiter {
     if (!(error instanceof Error)) return;
 
     try {
+      const headerLimit = this.getResponseHeader(error, 'x-ratelimit-limit-tokens');
+      const headerRemaining = this.getResponseHeader(error, 'x-ratelimit-remaining-tokens');
+      const headerReset = this.getResponseHeader(error, 'x-ratelimit-reset-tokens');
+      if (headerLimit && headerRemaining && headerReset) {
+        const limit = Number(headerLimit);
+        const remaining = Number(headerRemaining);
+        const resetMs = this.parseDurationMs(headerReset);
+        if (Number.isFinite(limit) && Number.isFinite(remaining) && resetMs !== undefined) {
+          this.tokenBuckets.set(provider, {
+            limit,
+            remaining,
+            resetTimestamp: Date.now() + resetMs,
+          });
+          return;
+        }
+      }
+
       const errorMsg = error.message;
 
       // Extract Groq token information
@@ -285,7 +313,14 @@ class RateLimiter {
     this.lastRequestTime.set(provider, now);
   }
 
-  private async waitIfNeeded(provider: string): Promise<void> {
+  private consumeEstimatedTokens(provider: string, estimatedTokens: number): void {
+    if (estimatedTokens <= 0) return;
+    const bucket = this.tokenBuckets.get(provider);
+    if (!bucket) return;
+    bucket.remaining = Math.max(0, bucket.remaining - estimatedTokens);
+  }
+
+  private async waitIfNeeded(provider: string, estimatedTokens = 0): Promise<void> {
     const limit = this.maxRequestsPerMinute.get(provider) ?? 0;
     const count = this.requestCounts.get(provider) ?? 0;
     const lastTime = this.lastRequestTime.get(provider) ?? 0;
@@ -295,11 +330,19 @@ class RateLimiter {
     // Check token bucket first - this has priority
     const bucket = this.tokenBuckets.get(provider);
     if (bucket && bucket.resetTimestamp > now) {
+      if (estimatedTokens > 0 && estimatedTokens <= bucket.limit && bucket.remaining < estimatedTokens) {
+        waitTime = bucket.resetTimestamp - now + 1000;
+        console.log(`Waiting ${waitTime}ms for token budget to reset for ${provider}`);
+        await this.sleep(waitTime);
+        this.resetBucketIfElapsed(bucket);
+        return;
+      }
       // If we're close to the limit and reset time is in the future
       if (bucket.remaining < bucket.limit * 0.10) {
         waitTime = bucket.resetTimestamp - now + 1000; // add 1 second buffer
         console.log(`Waiting ${waitTime}ms for token bucket to reset for ${provider}`);
         await this.sleep(waitTime);
+        this.resetBucketIfElapsed(bucket);
         return;
       }
     }
@@ -313,6 +356,13 @@ class RateLimiter {
         console.log(`Preemptively waiting ${waitTime}ms to avoid rate limit for ${provider}`);
         await this.sleep(waitTime);
       }
+    }
+  }
+
+  private resetBucketIfElapsed(bucket: TokenBucket): void {
+    if (Date.now() >= bucket.resetTimestamp) {
+      bucket.remaining = bucket.limit;
+      bucket.resetTimestamp = Date.now() + 60_000;
     }
   }
 

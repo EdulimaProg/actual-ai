@@ -57,6 +57,21 @@ describe('RateLimiter', () => {
     });
   });
 
+  describe('token preflight', () => {
+    it('waits before an estimated request would exceed the configured TPM budget', async () => {
+      rateLimiter.setProviderTokenLimit('groq', 100);
+      const operation = jest.fn().mockResolvedValue('success');
+
+      await rateLimiter.executeWithRateLimiting('groq', operation, undefined, 60);
+      await rateLimiter.executeWithRateLimiting('groq', operation, undefined, 60);
+
+      expect(operation).toHaveBeenCalledTimes(2);
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Waiting') && expect.stringContaining('token budget'),
+      );
+    });
+  });
+
   describe('executeWithRateLimiting', () => {
     it('should execute the operation successfully', async () => {
       const operation = jest.fn().mockResolvedValue('success');

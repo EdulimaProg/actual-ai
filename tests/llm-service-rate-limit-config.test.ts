@@ -13,6 +13,7 @@ const buildFactory = (provider: string): LlmModelFactoryI => ({
 
 describe('LlmService rate-limit configuration', () => {
   let setProviderLimit: jest.SpyInstance;
+  let setProviderTokenLimit: jest.SpyInstance;
   let logSpy: jest.SpyInstance;
   let warnSpy: jest.SpyInstance;
   let rateLimiter: RateLimiter;
@@ -20,12 +21,14 @@ describe('LlmService rate-limit configuration', () => {
   beforeEach(() => {
     rateLimiter = new RateLimiter();
     setProviderLimit = jest.spyOn(rateLimiter, 'setProviderLimit');
+    setProviderTokenLimit = jest.spyOn(rateLimiter, 'setProviderTokenLimit');
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
     setProviderLimit.mockRestore();
+    setProviderTokenLimit.mockRestore();
     logSpy.mockRestore();
     warnSpy.mockRestore();
   });
@@ -73,6 +76,15 @@ describe('LlmService rate-limit configuration', () => {
     });
 
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('tokens=disabled'));
+    expect(setProviderTokenLimit).not.toHaveBeenCalled();
+  });
+
+  it('configures a token bucket when a positive TPM limit is available', () => {
+    new LlmService(buildFactory('openai'), rateLimiter, false, undefined, {
+      tokensPerMinuteOverride: 7000,
+    });
+
+    expect(setProviderTokenLimit).toHaveBeenCalledWith('openai', 7000);
   });
 
   it('does not call setProviderLimit when isRateLimitDisabled feature flag is on', () => {

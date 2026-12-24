@@ -90,6 +90,9 @@ export default class LlmService implements LlmServiceI {
     if (requestsLimit !== undefined) {
       this.rateLimiter.setProviderLimit(this.provider, requestsLimit);
     }
+    if (tokensLimit !== undefined && tokensLimit > 0) {
+      this.rateLimiter.setProviderTokenLimit(this.provider, tokensLimit);
+    }
     const fmt = (n: number | undefined): string => {
       if (n === undefined) return 'unset';
       if (n === 0) return 'disabled';
@@ -146,7 +149,7 @@ export default class LlmService implements LlmServiceI {
         } finally {
           clearTimeout(timer);
         }
-      });
+      }, undefined, this.estimateTokens(prompt));
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.error(`Error during LLM request to ${this.provider}: ${errorMsg}`);
@@ -177,7 +180,7 @@ export default class LlmService implements LlmServiceI {
         } finally {
           clearTimeout(timer);
         }
-      });
+      }, undefined, this.estimateTokens(prompt, transactionIds.size));
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
       console.error(`Error during batch LLM request to ${this.provider}: ${errorMsg}`);
@@ -204,6 +207,18 @@ export default class LlmService implements LlmServiceI {
       return this.uberllmEnableToolCalling;
     }
     return true;
+  }
+
+  /**
+   * A deliberately conservative local estimate. It reserves prompt tokens plus
+   * a small JSON response allowance per transaction so the limiter can wait
+   * before Groq rejects a request with a TPM 429. Provider headers still
+   * replace this estimate whenever they are available.
+   */
+  private estimateTokens(prompt: string, responseCount = 1): number {
+    const promptTokens = Math.ceil(prompt.length / 4);
+    const responseReserve = 256 * Math.max(responseCount, 1);
+    return promptTokens + responseReserve;
   }
 
   /**
