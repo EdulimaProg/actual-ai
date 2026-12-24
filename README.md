@@ -149,6 +149,31 @@ Available features:
 - `rerunMissedTransactions` - Re-process transactions previously marked as unclassified
 - `disableRateLimiter` - Disable Rate Limiter
 
+## Administration interface
+
+The optional administration interface lets the administrator review proposals, approve, reject or
+cancel them, inspect their audit events, and select the automation mode (`DISABLED`, `ASSISTED`,
+or `AUTOMATIC`) for configured automations. It is deliberately disabled by default so the original
+CLI/container behavior remains unchanged.
+
+Set all three variables to enable it:
+
+```env
+OPERATIONAL_DB_PATH=/home/node/actual-ai/operations.sqlite
+WEB_PORT=8080
+WEB_ADMIN_USERNAME=admin
+WEB_ADMIN_PASSWORD=use-a-long-unique-password
+```
+
+Open `http://<host>:8080/` and authenticate with the configured credentials. The interface uses
+HTTP Basic authentication; publish it only behind HTTPS (for example, through a reverse proxy) and
+never expose it directly to the public internet. For Docker deployments without host networking,
+publish the selected TCP port as well.
+
+An approved proposal can be executed only when its module has registered an official, revalidated
+execution handler. The interface will reject execution for unsupported proposal types rather than
+make a financial change it cannot validate safely.
+
 ## Scheduling
 
 With `CLASSIFICATION_SCHEDULE_CRON` set, the container stays up and runs every scheduled

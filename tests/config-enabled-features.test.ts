@@ -70,4 +70,18 @@ describe('config feature env parsing', () => {
     const config = await import('../src/config');
     expect(config.llmBatchMaxPromptTokens).toBe(2400);
   });
+
+  test('reads opt-in administrative web settings', async () => {
+    process.env = {
+      ...ORIGINAL_ENV,
+      WEB_PORT: '8080',
+      WEB_ADMIN_USERNAME: 'financeiro',
+      WEB_ADMIN_PASSWORD: 'a-long-secret',
+    };
+
+    const config = await import('../src/config');
+    expect(config.webPort).toBe(8080);
+    expect(config.webAdminUsername).toBe('financeiro');
+    expect(config.webAdminPassword).toBe('a-long-secret');
+  });
 });

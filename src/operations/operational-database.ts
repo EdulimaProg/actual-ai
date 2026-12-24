@@ -55,6 +55,14 @@ export interface AutomationPolicy {
   updatedAt: string;
 }
 
+export interface AuditLog {
+  id: string;
+  proposalId?: string;
+  eventType: string;
+  details: Record<string, unknown>;
+  occurredAt: string;
+}
+
 type OperationRow = {
   id: string;
   idempotency_key: string;
@@ -96,6 +104,14 @@ type AutomationPolicyRow = {
   policy_json: string;
   created_at: string;
   updated_at: string;
+};
+
+type AuditLogRow = {
+  id: string;
+  proposal_id: string | null;
+  event_type: string;
+  details_json: string;
+  occurred_at: string;
 };
 
 const INITIAL_MIGRATION = '001_initial_operational_schema';
@@ -380,6 +396,7 @@ class OperationalDatabase {
     automationType: string,
     mode: AutomationMode,
     policy: Record<string, unknown>,
+    actor = 'SYSTEM',
   ): AutomationPolicy {
     const existing = this.getAutomationPolicy(automationType);
     const now = new Date().toISOString();
@@ -408,6 +425,12 @@ class OperationalDatabase {
       result.createdAt,
       result.updatedAt,
     );
+    this.recordAuditLog(
+      undefined,
+      'automation_policy_updated',
+      { automationType, mode, policy, actor },
+      now,
+    );
     return result;
   }
 
@@ -416,6 +439,18 @@ class OperationalDatabase {
       'SELECT * FROM automation_policies WHERE automation_type = ?',
     ).get(automationType) as AutomationPolicyRow | undefined;
     return row ? this.toAutomationPolicy(row) : undefined;
+  }
+
+  public listAutomationPolicies(): AutomationPolicy[] {
+    return this.database.prepare(
+      'SELECT * FROM automation_policies ORDER BY automation_type',
+    ).all().map((row) => this.toAutomationPolicy(row as AutomationPolicyRow));
+  }
+
+  public getAuditLogs(): AuditLog[] {
+    return this.database.prepare(
+      'SELECT * FROM audit_logs ORDER BY occurred_at, id',
+    ).all().map((row) => this.toAuditLog(row as AuditLogRow));
   }
 
   public close(): void {
@@ -631,16 +666,24 @@ class OperationalDatabase {
         id, proposal_id, from_status, to_status, actor, reason, occurred_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(randomUUID(), proposalId, fromStatus, toStatus, actor, reason, occurredAt);
+    this.recordAuditLog(
+      proposalId,
+      'proposal_transition',
+      { fromStatus, toStatus, actor, reason },
+      occurredAt,
+    );
+  }
+
+  private recordAuditLog(
+    proposalId: string | undefined,
+    eventType: string,
+    details: Record<string, unknown>,
+    occurredAt: string,
+  ): void {
     this.database.prepare(`
       INSERT INTO audit_logs (id, proposal_id, event_type, details_json, occurred_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(
-      randomUUID(),
-      proposalId,
-      'proposal_transition',
-      JSON.stringify({ fromStatus, toStatus, actor, reason }),
-      occurredAt,
-    );
+    `).run(randomUUID(), proposalId ?? null, eventType, JSON.stringify(details), occurredAt);
   }
 
   private toProposal(row: ProposalRow): Proposal {
@@ -678,6 +721,16 @@ class OperationalDatabase {
       policy: JSON.parse(row.policy_json) as Record<string, unknown>,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+    };
+  }
+
+  private toAuditLog(row: AuditLogRow): AuditLog {
+    return {
+      id: row.id,
+      proposalId: row.proposal_id ?? undefined,
+      eventType: row.event_type,
+      details: JSON.parse(row.details_json) as Record<string, unknown>,
+      occurredAt: row.occurred_at,
     };
   }
 }

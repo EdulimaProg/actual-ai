@@ -54,6 +54,12 @@ export const ollamaBaseURL = process.env.OLLAMA_BASE_URL ?? 'http://localhost:11
 export const ollamaModel = process.env.OLLAMA_MODEL ?? 'llama3.1';
 export const dataDir = '/tmp/actual-ai/';
 export const operationalDbPath = process.env.OPERATIONAL_DB_PATH ?? '';
+const parsedWebPort = Number.parseInt(process.env.WEB_PORT ?? '', 10);
+export const webPort = Number.isInteger(parsedWebPort) && parsedWebPort > 0 && parsedWebPort <= 65_535
+  ? parsedWebPort
+  : 0;
+export const webAdminUsername = process.env.WEB_ADMIN_USERNAME?.trim() || 'admin';
+export const webAdminPassword = process.env.WEB_ADMIN_PASSWORD ?? '';
 export const promptTemplate = process.env.PROMPT_TEMPLATE ?? defaultPromptTemplate;
 export const notGuessedTag = process.env.NOT_GUESSED_TAG ?? '#actual-ai-miss';
 export const guessedTag = process.env.GUESSED_TAG ?? '#actual-ai';

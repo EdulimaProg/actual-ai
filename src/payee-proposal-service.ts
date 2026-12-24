@@ -17,6 +17,9 @@ class PayeeProposalService {
   }
 
   public createExactDuplicateProposals(payees: APIPayeeEntity[]): Proposal[] {
+    if (!this.database.getAutomationPolicy(AUTOMATION_TYPE)) {
+      this.database.setAutomationPolicy(AUTOMATION_TYPE, 'ASSISTED', {});
+    }
     const namesById = new Map(payees.map((payee) => [payee.id, payee.name]));
     return this.normalizer.findExactEquivalentCandidates(payees)
       .flatMap((candidate) => {

@@ -104,4 +104,15 @@ describe('proposal persistence', () => {
       expect.objectContaining({ id: pending.id }),
     ]);
   });
+
+  it('persists automation policy changes with an audit record', () => {
+    database.setAutomationPolicy('payee_normalization', 'ASSISTED', { limit: 10 }, 'ADMIN');
+
+    expect(database.listAutomationPolicies()).toEqual([
+      expect.objectContaining({ automationType: 'payee_normalization', mode: 'ASSISTED' }),
+    ]);
+    expect(database.getAuditLogs()).toEqual([
+      expect.objectContaining({ eventType: 'automation_policy_updated', proposalId: undefined }),
+    ]);
+  });
 });

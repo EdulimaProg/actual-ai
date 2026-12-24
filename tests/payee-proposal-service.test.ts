@@ -37,6 +37,9 @@ describe('PayeeProposalService', () => {
       proposedChange: { payeeIds: ['1', '2'] },
     });
     expect(database.getProposalEvents(created[0].id)).toHaveLength(1);
+    expect(database.getAutomationPolicy('payee_normalization')).toMatchObject({
+      mode: 'ASSISTED',
+    });
   });
 
   it('does not create a duplicate pending proposal for the same equivalence candidate', () => {
